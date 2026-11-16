@@ -1,0 +1,5 @@
+dist/
+installer/
+*.exe
+*.syso
+IMPLEMENTATION_GUIDE.md
