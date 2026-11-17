@@ -11,7 +11,7 @@ import (
 func NewServer() *server.MCPServer {
 	s := server.NewMCPServer(
 		"pdftools",
-		"1.1.0",
+		"1.1.1",
 		server.WithToolCapabilities(false),
 	)
 	registerTools(s)

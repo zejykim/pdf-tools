@@ -14,13 +14,13 @@ Go, [Wails v2](https://wails.io/), [pdfcpu](https://pdfcpu.io/), 그리고 렌�
 
 | 탭 | 기능 | 주요 옵션 |
 | --- | --- | --- |
-| **합치기** | 여러 PDF를 순서대로 병합 | 파일 순서 변경(마우스 드래그 또는 `▲`/`▼`), **파일별 페이지 범위 지정**(`all`, `1-3, 5` 등), 출력 파일명 지정 |
+| **합치기** | 여러 PDF를 순서대로 병합 | 파일 순서 변경(이름 ↑/↓ 정렬, 마우스 드래그, `▲`/`▼`), **파일별 페이지 범위 지정**(`all`, `1-3, 5` 등), 출력 파일명 지정 |
 | **지우기** | 지정한 페이지 삭제 | 페이지 범위 표현식, 원본 덮어쓰기 옵션 |
 | **추출** | 특정 페이지만 새 PDF로 추출 | 페이지 범위 표현식, 페이지별 개별 PDF 저장(`split`) |
 | **회전** | 페이지 회전 | 각도 선택(`90°`, `180°`, `270°`), 대상 페이지 범위, 원본 덮어쓰기 |
 | **순서변경** | 페이지 순서 재정렬 | 새 순서 표현식(예: `3, 1, 2, 4-last`, 역순 `last-1`), 원본 덮어쓰기 |
 | **PDF→이미지** | PDF 페이지를 이미지로 변환 | 형식(`PNG`, `JPG`), 해상도(`72`, `150`, `200`, `300 DPI`), 페이지 범위 |
-| **이미지→PDF** | PNG/JPG 이미지를 PDF로 묶기 | 용지 규격(`A3 맞춤`, `A4 맞춤`, `이미지 원본 크기`), 순서 변경(마우스 드래그 또는 `▲`/`▼`) |
+| **이미지→PDF** | PNG/JPG 이미지를 PDF로 묶기 | 용지 규격(`A3 맞춤`, `A4 맞춤`, `이미지 원본 크기`), 순서 변경(이름 ↑/↓ 정렬, 마우스 드래그, `▲`/`▼`) |
 
 - **암호화된 PDF 지원**: 잠긴 PDF를 불러오면 비밀번호 입력 바가 표시되며 잠금 해제 후 작업할 수 있습니다.
 - **시스템 테마 자동 적용**: Windows의 다크/라이트 모드 설정에 따라 UI 및 창 제목 표시줄 테마가 자동으로 적용됩니다.
@@ -56,7 +56,7 @@ AI 에이전트(Claude Desktop, Cursor, Antigravity 등)와 연결해 로컬 PDF
 }
 ```
 
-> 설치 마법사(`PdfToolsSetup-1.1.0.exe`)에서 **사용자 PATH 환경 변수에 PdfTools 폴더 추가** 옵션을 선택했다면 `"command": "PdfTools-mcp.exe"`만으로도 실행할 수 있습니다.
+> 설치 마법사(`PdfToolsSetup-1.1.1.exe`)에서 **사용자 PATH 환경 변수에 PdfTools 폴더 추가** 옵션을 선택했다면 `"command": "PdfTools-mcp.exe"`만으로도 실행할 수 있습니다.
 
 ### 연결 방식 2: HTTP / SSE 모드
 
@@ -144,17 +144,20 @@ go test -count=1 ./...
 
 ### 커스텀 아이콘 적용
 
-`assets\` 폴더에 `appicon.png`(또는 `icon.png`, 없으면 첫 번째 `.png`) 파일을 두고 `.\build.ps1`을 실행하면 `cmd/genicon`이 자동으로 `cmd\pdftools\pdftools-res.syso`와 `installer\appicon.ico`를 생성하여 `PdfTools.exe` 및 `PdfToolsSetup-1.1.0.exe`에 적용합니다.
+`assets\` 폴더에 `appicon.png`(또는 `icon.png`, 없으면 첫 번째 `.png`) 파일을 두고 `.\build.ps1`을 실행하면 `cmd/genicon`이 자동으로 `cmd\pdftools\pdftools-res.syso`와 `installer\appicon.ico`를 생성하여 `PdfTools.exe` 및 `PdfToolsSetup-1.1.1.exe`에 적용합니다.
 
 ### 빌드 산출물
 
 - GUI 실행 파일: `dist\PdfTools.exe`
 - MCP 서버 실행 파일: `dist\PdfTools-mcp.exe`
-- 설치 마법사: `installer\Output\PdfToolsSetup-1.1.0.exe`
+- 설치 마법사: `installer\Output\PdfToolsSetup-1.1.1.exe`
 
 ---
 
 ## 변경 이력
+
+### 1.1.1 (2026-11-17)
+- **합치기** / **이미지→PDF** 다중 파일 목록에서 파일 이름순 오름차순(`이름 ↑`) / 내림차순(`이름 ↓`) 정렬 기능 추가
 
 ### 1.1.0 (2026-11-16)
 - Windows 설치 마법사(`setup.iss`) 언어 설정을 한국어(`Korean.isl`)로 변경 및 설치 작업 안내 문구 한국어화

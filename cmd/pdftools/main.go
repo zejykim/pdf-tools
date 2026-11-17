@@ -14,7 +14,7 @@ func main() {
 	app := NewApp()
 
 	err := wails.Run(&options.App{
-		Title:     "PdfTools 1.1.0",
+		Title:     "PdfTools 1.1.1",
 		Width:     680,
 		Height:    440,
 		MinWidth:  580,
