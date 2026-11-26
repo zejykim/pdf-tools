@@ -30,13 +30,21 @@ type PDFInfo struct {
 
 // GetPDFInfo reads structural PDF metadata quickly without rasterizing pages.
 func GetPDFInfo(path, password string) (*PDFInfo, error) {
-	absPath, err := filepath.Abs(path)
-	if err != nil {
+	return GetPDFInfoContext(context.Background(), path, password)
+}
+
+// GetPDFInfoContext reads structural PDF metadata quickly with context cancellation support.
+func GetPDFInfoContext(ctx context.Context, path, password string) (*PDFInfo, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	absPath := NormalizeAbsPath(path)
+	if absPath == "" {
+		return nil, fmt.Errorf("PDF 파일 경로가 비어 있습니다")
 	}
 	stat, err := os.Stat(absPath)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("PDF 파일을 찾을 수 없습니다 (%s): %w", path, err)
 	}
 	if stat.IsDir() {
 		return nil, fmt.Errorf("디렉터리는 PDF 파일이 아닙니다: %s", absPath)
@@ -49,7 +57,7 @@ func GetPDFInfo(path, password string) (*PDFInfo, error) {
 	defer f.Close()
 
 	conf := newConfig(password)
-	info, err := api.PDFInfo(context.Background(), f, filepath.Base(absPath), []string{"1-"}, false, conf)
+	info, err := api.PDFInfo(ctx, f, filepath.Base(absPath), []string{"1-"}, false, conf)
 	if err != nil {
 		return nil, fmt.Errorf("PDF 정보를 읽을 수 없습니다 (%s): %w", filepath.Base(absPath), err)
 	}
@@ -135,4 +143,3 @@ func ClassifyPaperSize(wPt, hPt float64) string {
 	}
 	return fmt.Sprintf("%.0f×%.0fpt %s", wPt, hPt, orient)
 }
-

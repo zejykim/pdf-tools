@@ -1,43 +1,105 @@
 package main
 
 import (
-	"log"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"strings"
 
 	"github.com/jinyo/pdftools"
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	mcpserver "github.com/jinyo/pdftools/internal/mcp"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-func main() {
-	app := NewApp()
+// Version identifies the current PDF Tools application release.
+const Version = "2.0.0"
 
-	err := wails.Run(&options.App{
-		Title:     "PdfTools 1.1.1",
-		Width:     680,
-		Height:    440,
-		MinWidth:  580,
-		MinHeight: 380,
-		AssetServer: &assetserver.Options{
-			Assets: pdftools.FrontendAssets,
+func main() {
+	// Always route logs to stderr so MCP --stdio stdout stays strictly JSON-RPC only.
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "--version", "-v":
+			fmt.Printf("pdf-tools %s\n", Version)
+			return
+		case "mcp":
+			if err := mcpserver.Run(Version, os.Args[2:]); err != nil {
+				slog.Error("mcp server failed", "error", err)
+				os.Exit(1)
+			}
+			return
+		}
+	}
+
+	distFS, err := pdftools.FrontendDistFS()
+	if err != nil {
+		slog.Error("failed to load embedded frontend assets", "error", err)
+		os.Exit(1)
+	}
+
+	app := NewDesktopApp(Version)
+	app.InitMCPFromDisk()
+
+	assetHandler := application.AssetFileServerFS(distFS)
+	apiHandler := app.APIHandler()
+
+	combinedHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+			apiHandler.ServeHTTP(w, r)
+			return
+		}
+		assetHandler.ServeHTTP(w, r)
+	})
+
+	desktopLogger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+		Level: slog.LevelWarn,
+	}))
+
+	wailsApp := application.New(application.Options{
+		Name:        "PDF Tools",
+		Description: "경량 PDF 편집·변환 도구 (" + Version + ")",
+		Icon:        pdftools.AppIcon,
+		Logger:      desktopLogger,
+		Assets: application.AssetOptions{
+			Handler: combinedHandler,
 		},
-		BackgroundColour: &options.RGBA{R: 248, G: 250, B: 252, A: 255},
-		OnStartup:        app.startup,
-		OnShutdown:       app.shutdown,
-		Bind: []interface{}{
-			app,
-		},
-		DragAndDrop: &options.DragAndDrop{
-			EnableFileDrop:     true,
-			DisableWebViewDrop: false,
-		},
-		Windows: &windows.Options{
-			Theme: windows.SystemDefault,
+		OnShutdown: app.shutdown,
+	})
+
+	win := wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:              "PDF Tools",
+		Width:              680,
+		Height:             440,
+		MinWidth:           580,
+		MinHeight:          380,
+		BackgroundColour:   application.NewRGB(248, 250, 252),
+		EnableFileDrop:     true,
+		UseApplicationMenu: false,
+		Windows: application.WindowsWindow{
+			DisableMenu: true,
+			Theme:       application.SystemDefault,
 		},
 	})
-	if err != nil {
-		log.Fatal(err)
+
+	app.SetDesktop(wailsApp, win)
+
+	win.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
+		paths := event.Context().DroppedFiles()
+		if len(paths) == 0 {
+			return
+		}
+		copied := append([]string(nil), paths...)
+		go func() {
+			items := app.InspectFiles(copied)
+			win.EmitEvent("pdftools:files-dropped", items)
+		}()
+	})
+
+	if err := wailsApp.Run(); err != nil {
+		slog.Error("application exited with error", "error", err)
+		os.Exit(1)
 	}
 }
-

@@ -1,11 +1,15 @@
 package pdf
 
 import (
+	"bytes"
+	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -89,6 +93,15 @@ func TestFullPDFWorkflow(t *testing.T) {
 		t.Fatalf("expected 3 pages, got %d", resImg2PDF.PageCount)
 	}
 
+	// Non-destructive output_path collision avoidance when overwrite=false
+	resImg2PDFDup, err := ImagesToPDFContext(context.Background(), []string{redPNG}, "a4", pdfA, false)
+	if err != nil {
+		t.Fatalf("ImagesToPDF non-destructive failed: %v", err)
+	}
+	if resImg2PDFDup.OutputPath == pdfA {
+		t.Fatalf("expected auto-renamed output path when overwrite=false, got %s", resImg2PDFDup.OutputPath)
+	}
+
 	// 3. GetPDFInfo
 	info, err := GetPDFInfo(pdfA, "")
 	if err != nil {
@@ -141,8 +154,13 @@ func TestFullPDFWorkflow(t *testing.T) {
 		t.Fatalf("ExtractPages combined failed: %+v, err=%v", extSingle, err)
 	}
 	extSplit, err := ExtractPages(pdfA, "1-2", true, "", "")
-	if err != nil || len(extSplit.OutputPaths) != 2 {
+	if err != nil || len(extSplit.OutputPaths) != 2 || extSplit.OutputDir == "" {
 		t.Fatalf("ExtractPages split failed: %+v, err=%v", extSplit, err)
+	}
+	for _, p := range extSplit.OutputPaths {
+		if !filepath.IsAbs(p) {
+			t.Fatalf("expected absolute extracted path, got %q", p)
+		}
 	}
 
 	// 7. RotatePages (90 deg on page 1)
@@ -167,7 +185,7 @@ func TestFullPDFWorkflow(t *testing.T) {
 		t.Fatalf("expected 3 reordered pages, got %d", reordRes.TotalPages)
 	}
 
-	// 9. PDF -> Images via dist/lib/pdfium.dll (also verifying Korean path + RGB color fidelity)
+	// 9. PDF -> Images via embedded WASM PDFium (verifying Korean path + RGB color fidelity)
 	imgOutDir := filepath.Join(tmp, "rendered_png")
 	pdf2ImgRes, err := PDFToImages(pdfA, "1, 3", "png", 100, imgOutDir, "")
 	if err != nil {
@@ -200,6 +218,13 @@ func TestFullPDFWorkflow(t *testing.T) {
 		t.Fatalf("PDFToImages jpg failed: %+v, err=%v", jpgRes, err)
 	}
 
+	// Verify context cancellation stops rendering cleanly
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := PDFToImagesContext(canceledCtx, pdfA, "1", "png", 100, filepath.Join(tmp, "canceled"), false, ""); err == nil {
+		t.Fatalf("expected error on canceled context")
+	}
+
 	// Verify A3 page size for ImagesToPDF
 	pdfA3 := filepath.Join(tmp, "a3_output.pdf")
 	a3Res, err := ImagesToPDF([]string{redPNG}, "a3", pdfA3)
@@ -212,3 +237,89 @@ func TestFullPDFWorkflow(t *testing.T) {
 	}
 }
 
+func makeUnembeddedImpactPDF() []byte {
+	var b bytes.Buffer
+	var offsets []int
+	addObj := func(s string) {
+		offsets = append(offsets, b.Len())
+		b.WriteString(s)
+	}
+	b.WriteString("%PDF-1.4\n")
+	addObj("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+	addObj("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n")
+	addObj("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 120] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n")
+	addObj("4 0 obj\n<< /Type /Font /Subtype /TrueType /BaseFont /Impact /FirstChar 32 /LastChar 122 /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>\nendobj\n")
+	stream := "BT /F1 48 Tf 20 40 Td (HELLO) Tj ET"
+	addObj(fmt.Sprintf("5 0 obj\n<< /Length %d >>\nstream\n%s\nendstream\nendobj\n", len(stream), stream))
+	addObj("6 0 obj\n<< /Type /FontDescriptor /FontName /Impact /Flags 32 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>\nendobj\n")
+	xrefPos := b.Len()
+	b.WriteString(fmt.Sprintf("xref\n0 %d\n0000000000 65535 f \n", len(offsets)+1))
+	for _, off := range offsets {
+		b.WriteString(fmt.Sprintf("%010d 00000 n \n", off))
+	}
+	b.WriteString(fmt.Sprintf("trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets)+1, xrefPos))
+	return b.Bytes()
+}
+
+func countDarkPixelsPNG(t *testing.T, path string) int {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open png: %v", err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatalf("decode png: %v", err)
+	}
+	b := img.Bounds()
+	dark := 0
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, _ := img.At(x, y).RGBA()
+			if r < 0xe000 || g < 0xe000 || bl < 0xe000 {
+				dark++
+			}
+		}
+	}
+	return dark
+}
+
+func TestWindowsSystemFontsMount(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("windows-specific system font mount test")
+	}
+	fontsDir := resolveWindowsFontsDir()
+	if fontsDir == "" {
+		t.Skip("Windows Fonts directory not available")
+	}
+	if _, err := os.Stat(filepath.Join(fontsDir, "impact.ttf")); err != nil {
+		t.Skip("impact.ttf not present in Windows Fonts")
+	}
+
+	tmp := t.TempDir()
+	pdfPath := filepath.Join(tmp, "unembedded_impact.pdf")
+	if err := os.WriteFile(pdfPath, makeUnembeddedImpactPDF(), 0o644); err != nil {
+		t.Fatalf("write pdf: %v", err)
+	}
+
+	noFonts := NewRenderer(RendererConfig{DisableSystemFonts: true})
+	defer noFonts.Close()
+	resNoFont, err := noFonts.PDFToImages(context.Background(), pdfPath, "1", "png", 150, filepath.Join(tmp, "nofont"), false, "")
+	if err != nil {
+		t.Fatalf("render without fonts failed: %v", err)
+	}
+
+	withFonts := NewRenderer(RendererConfig{})
+	defer withFonts.Close()
+	resWithFont, err := withFonts.PDFToImages(context.Background(), pdfPath, "1", "png", 150, filepath.Join(tmp, "withfont"), false, "")
+	if err != nil {
+		t.Fatalf("render with system fonts failed: %v", err)
+	}
+
+	pxNoFont := countDarkPixelsPNG(t, resNoFont.ImagePaths[0])
+	pxWithFont := countDarkPixelsPNG(t, resWithFont.ImagePaths[0])
+	if pxWithFont <= pxNoFont {
+		t.Fatalf("expected Impact system font mount to render thicker glyphs than fallback (%d <= %d)", pxWithFont, pxNoFont)
+	}
+}

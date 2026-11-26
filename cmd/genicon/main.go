@@ -14,7 +14,7 @@ import (
 
 const appManifestXML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-    <assemblyIdentity type="win32" name="com.pdftools.app" version="1.1.1.0" processorArchitecture="*"/>
+    <assemblyIdentity type="win32" name="com.pdftools.app" version="2.0.0.0" processorArchitecture="*"/>
     <dependency>
         <dependentAssembly>
             <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
@@ -66,14 +66,14 @@ func generateIconAndSyso(pngPath, icoPath, sysoPath string) error {
 	rs.SetManifest(manifest)
 
 	vi := version.Info{
-		FileVersion:    [4]uint16{1, 1, 1, 0},
-		ProductVersion: [4]uint16{1, 1, 1, 0},
+		FileVersion:    [4]uint16{2, 0, 0, 0},
+		ProductVersion: [4]uint16{2, 0, 0, 0},
 	}
-	_ = vi.Set(version.LangDefault, version.ProductName, "PdfTools")
-	_ = vi.Set(version.LangDefault, version.FileDescription, "PdfTools - PDF Page Manager")
-	_ = vi.Set(version.LangDefault, version.OriginalFilename, "PdfTools.exe")
-	_ = vi.Set(version.LangDefault, version.FileVersion, "1.1.1.0")
-	_ = vi.Set(version.LangDefault, version.ProductVersion, "1.1.1.0")
+	_ = vi.Set(version.LangDefault, version.ProductName, "PDF Tools")
+	_ = vi.Set(version.LangDefault, version.FileDescription, "PDF Tools - Offline PDF Utility & MCP Server")
+	_ = vi.Set(version.LangDefault, version.OriginalFilename, "pdf-tools.exe")
+	_ = vi.Set(version.LangDefault, version.FileVersion, "2.0.0.0")
+	_ = vi.Set(version.LangDefault, version.ProductVersion, "2.0.0.0")
 	rs.SetVersionInfo(vi)
 
 	if err := os.MkdirAll(filepath.Dir(sysoPath), 0o755); err != nil {

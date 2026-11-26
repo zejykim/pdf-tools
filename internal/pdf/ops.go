@@ -9,47 +9,37 @@ import (
 	"strings"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
-	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 )
 
-func newConfig(password string) *model.Configuration {
-	conf := model.NewDefaultConfiguration()
-	conf.ValidationMode = model.ValidationRelaxed
-	if password != "" {
-		conf.UserPW = password
-		conf.OwnerPW = password
-	}
-	return conf
-}
-
-// MergeResult summarizes merge_pdfs execution.
+// MergeResult summarizes pdf_merge execution.
 type MergeResult struct {
 	OutputPath  string `json:"output_path"`
 	TotalPages  int    `json:"total_pages"`
 	MergedCount int    `json:"merged_count"`
 }
 
-// DeleteResult summarizes delete_pdf_pages execution.
+// DeleteResult summarizes pdf_delete_pages execution.
 type DeleteResult struct {
 	OutputPath     string `json:"output_path"`
 	DeletedPages   []int  `json:"deleted_pages"`
 	RemainingPages int    `json:"remaining_pages"`
 }
 
-// ExtractResult summarizes extract_pdf_pages execution.
+// ExtractResult summarizes pdf_extract_pages execution.
 type ExtractResult struct {
+	OutputDir      string   `json:"output_dir,omitempty"`
 	OutputPaths    []string `json:"output_paths"`
 	ExtractedPages []int    `json:"extracted_pages"`
 }
 
-// RotateResult summarizes rotate_pdf_pages execution.
+// RotateResult summarizes pdf_rotate_pages execution.
 type RotateResult struct {
 	OutputPath   string `json:"output_path"`
 	Angle        int    `json:"angle"`
 	RotatedPages []int  `json:"rotated_pages"`
 }
 
-// ReorderResult summarizes reorder_pdf_pages execution.
+// ReorderResult summarizes pdf_reorder_pages execution.
 type ReorderResult struct {
 	OutputPath string `json:"output_path"`
 	PageOrder  []int  `json:"page_order"`
@@ -68,16 +58,24 @@ func MergePDFs(inputPaths []string, outputPath, password string) (*MergeResult, 
 	for i, p := range inputPaths {
 		inputs[i] = MergeInput{Path: p, Pages: "all"}
 	}
-	return MergePDFsWithPages(inputs, outputPath, password)
+	return MergePDFsWithPagesContext(context.Background(), inputs, outputPath, false, password)
 }
 
 // MergePDFsWithPages combines two or more PDF files, optionally selecting specific pages per input file.
 func MergePDFsWithPages(inputs []MergeInput, outputPath, password string) (*MergeResult, error) {
+	return MergePDFsWithPagesContext(context.Background(), inputs, outputPath, false, password)
+}
+
+// MergePDFsWithPagesContext combines two or more PDF files with context cancellation and non-destructive output options.
+func MergePDFsWithPagesContext(ctx context.Context, inputs []MergeInput, outputPath string, overwrite bool, password string) (*MergeResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if len(inputs) < 2 {
-		return nil, fmt.Errorf("합치려면 최소 2개의 PDF 파일이 필요합니다")
+		return nil, fmt.Errorf("합치려면 최소 2개의 PDF 파일이 필요합니다 (입력: %d개)", len(inputs))
 	}
 
-	tmpDir, err := os.MkdirTemp("", "pdftools_merge_*")
+	tmpDir, err := os.MkdirTemp("", fmt.Sprintf("pdftools_merge_%d_*", os.Getpid()))
 	if err != nil {
 		return nil, err
 	}
@@ -88,9 +86,12 @@ func MergePDFsWithPages(inputs []MergeInput, outputPath, password string) (*Merg
 	var firstAbs string
 
 	for i, in := range inputs {
-		abs, err := filepath.Abs(in.Path)
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		abs := NormalizeAbsPath(in.Path)
+		if abs == "" {
+			return nil, fmt.Errorf("입력 파일 경로가 비어 있습니다 (인덱스 %d)", i)
 		}
 		if _, err := os.Stat(abs); err != nil {
 			return nil, fmt.Errorf("파일을 찾을 수 없습니다 (%s): %w", in.Path, err)
@@ -105,7 +106,7 @@ func MergePDFsWithPages(inputs []MergeInput, outputPath, password string) (*Merg
 			continue
 		}
 
-		info, err := GetPDFInfo(abs, password)
+		info, err := GetPDFInfoContext(ctx, abs, password)
 		if err != nil {
 			return nil, err
 		}
@@ -115,24 +116,24 @@ func MergePDFsWithPages(inputs []MergeInput, outputPath, password string) (*Merg
 		}
 
 		tmpPart := filepath.Join(tmpDir, fmt.Sprintf("part_%03d.pdf", i))
-		if err := api.CollectFile(context.Background(), abs, tmpPart, orderStrs, conf); err != nil {
+		if err := api.CollectFile(ctx, abs, tmpPart, orderStrs, conf); err != nil {
 			return nil, fmt.Errorf("PDF 페이지 선택 실패 (%s): %w", filepath.Base(abs), err)
 		}
 		mergeSources[i] = tmpPart
 	}
 
-	outPath, err := ResolveMergeOutput(firstAbs, outputPath)
+	outPath, err := ResolveMergeOutput(firstAbs, outputPath, overwrite)
 	if err != nil {
 		return nil, err
 	}
 
 	if err := WithSafeOutput(outPath, func(tmpOut string) error {
-		return api.MergeCreateFile(context.Background(), mergeSources, tmpOut, false, conf)
+		return api.MergeCreateFile(ctx, mergeSources, tmpOut, false, conf)
 	}); err != nil {
 		return nil, fmt.Errorf("PDF 합치기 실패: %w", err)
 	}
 
-	info, err := GetPDFInfo(outPath, password)
+	info, err := GetPDFInfoContext(ctx, outPath, password)
 	totalPages := 0
 	if err == nil {
 		totalPages = info.PageCount
@@ -147,7 +148,15 @@ func MergePDFsWithPages(inputs []MergeInput, outputPath, password string) (*Merg
 
 // DeletePages removes specified pages from a PDF file.
 func DeletePages(inputPath, pagesExpr, outputPath string, overwrite bool, password string) (*DeleteResult, error) {
-	info, err := GetPDFInfo(inputPath, password)
+	return DeletePagesContext(context.Background(), inputPath, pagesExpr, outputPath, overwrite, password)
+}
+
+// DeletePagesContext removes specified pages from a PDF file with context cancellation.
+func DeletePagesContext(ctx context.Context, inputPath, pagesExpr, outputPath string, overwrite bool, password string) (*DeleteResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	info, err := GetPDFInfoContext(ctx, inputPath, password)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +165,7 @@ func DeletePages(inputPath, pagesExpr, outputPath string, overwrite bool, passwo
 		return nil, err
 	}
 	if len(delPages) >= info.PageCount {
-		return nil, fmt.Errorf("모든 페이지(%d페이지)를 삭제할 수 없습니다", info.PageCount)
+		return nil, fmt.Errorf("모든 페이지(%d페이지)를 삭제할 수 없습니다 (1~%d페이지 중 일부만 지정하세요)", info.PageCount, info.PageCount)
 	}
 
 	outPath, err := ResolveOutputFile(info.Path, outputPath, "_deleted", overwrite)
@@ -166,7 +175,7 @@ func DeletePages(inputPath, pagesExpr, outputPath string, overwrite bool, passwo
 
 	conf := newConfig(password)
 	if err := WithSafeOutput(outPath, func(tmpOut string) error {
-		return api.RemovePagesFile(context.Background(), info.Path, tmpOut, delStrs, conf)
+		return api.RemovePagesFile(ctx, info.Path, tmpOut, delStrs, conf)
 	}); err != nil {
 		return nil, fmt.Errorf("페이지 삭제 실패: %w", err)
 	}
@@ -180,7 +189,15 @@ func DeletePages(inputPath, pagesExpr, outputPath string, overwrite bool, passwo
 
 // ExtractPages extracts specified pages into either one combined PDF or individual per-page PDFs.
 func ExtractPages(inputPath, pagesExpr string, split bool, outputPath, password string) (*ExtractResult, error) {
-	info, err := GetPDFInfo(inputPath, password)
+	return ExtractPagesContext(context.Background(), inputPath, pagesExpr, split, outputPath, false, password)
+}
+
+// ExtractPagesContext extracts specified pages into one combined PDF or individual per-page PDFs with context cancellation.
+func ExtractPagesContext(ctx context.Context, inputPath, pagesExpr string, split bool, outputPath string, overwrite bool, password string) (*ExtractResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	info, err := GetPDFInfoContext(ctx, inputPath, password)
 	if err != nil {
 		return nil, err
 	}
@@ -191,12 +208,12 @@ func ExtractPages(inputPath, pagesExpr string, split bool, outputPath, password 
 
 	conf := newConfig(password)
 	if !split {
-		outPath, err := ResolveOutputFile(info.Path, outputPath, "_extracted", false)
+		outPath, err := ResolveOutputFile(info.Path, outputPath, "_extracted", overwrite)
 		if err != nil {
 			return nil, err
 		}
 		if err := WithSafeOutput(outPath, func(tmpOut string) error {
-			return api.CollectFile(context.Background(), info.Path, tmpOut, extStrs, conf)
+			return api.CollectFile(ctx, info.Path, tmpOut, extStrs, conf)
 		}); err != nil {
 			return nil, fmt.Errorf("페이지 추출 실패: %w", err)
 		}
@@ -210,13 +227,13 @@ func ExtractPages(inputPath, pagesExpr string, split bool, outputPath, password 
 	if err != nil {
 		return nil, err
 	}
-	tmpDir, err := os.MkdirTemp(outDir, ".extract_tmp_*")
+	tmpDir, err := os.MkdirTemp(outDir, fmt.Sprintf(".extract_tmp_%d_*", os.Getpid()))
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(tmpDir)
 
-	if err := api.ExtractPagesFile(context.Background(), info.Path, tmpDir, extStrs, conf); err != nil {
+	if err := api.ExtractPagesFile(ctx, info.Path, tmpDir, extStrs, conf); err != nil {
 		return nil, fmt.Errorf("개별 페이지 추출 실패: %w", err)
 	}
 
@@ -226,7 +243,7 @@ func ExtractPages(inputPath, pagesExpr string, split bool, outputPath, password 
 	}
 	var tmpFiles []string
 	for _, e := range entries {
-		if !e.IsDir() && filepath.Ext(e.Name()) == ".pdf" {
+		if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".pdf") {
 			tmpFiles = append(tmpFiles, filepath.Join(tmpDir, e.Name()))
 		}
 	}
@@ -235,18 +252,38 @@ func ExtractPages(inputPath, pagesExpr string, split bool, outputPath, password 
 	stem := FileStem(info.Path)
 	outPaths := make([]string, 0, len(tmpFiles))
 	for i, src := range tmpFiles {
+		if err := ctx.Err(); err != nil {
+			for _, p := range outPaths {
+				_ = os.Remove(p)
+			}
+			return nil, err
+		}
 		pageNum := i + 1
 		if i < len(extPages) {
 			pageNum = extPages[i]
 		}
-		dst := UniqueFilePath(filepath.Join(outDir, fmt.Sprintf("%s_p%03d.pdf", stem, pageNum)))
+		dst := NormalizeAbsPath(filepath.Join(outDir, fmt.Sprintf("%s_p%03d.pdf", stem, pageNum)))
+		if !overwrite {
+			dst = UniqueFilePath(dst)
+		}
 		if err := os.Rename(src, dst); err != nil {
+			if overwrite {
+				_ = os.Remove(dst)
+				if err2 := os.Rename(src, dst); err2 == nil {
+					outPaths = append(outPaths, dst)
+					continue
+				}
+			}
+			for _, p := range outPaths {
+				_ = os.Remove(p)
+			}
 			return nil, err
 		}
 		outPaths = append(outPaths, dst)
 	}
 
 	return &ExtractResult{
+		OutputDir:      outDir,
 		OutputPaths:    outPaths,
 		ExtractedPages: extPages,
 	}, nil
@@ -254,16 +291,24 @@ func ExtractPages(inputPath, pagesExpr string, split bool, outputPath, password 
 
 // RotatePages rotates selected pages (default "all") clockwise by 90, 180, or 270 degrees (or -90).
 func RotatePages(inputPath string, angle int, pagesExpr, outputPath string, overwrite bool, password string) (*RotateResult, error) {
+	return RotatePagesContext(context.Background(), inputPath, angle, pagesExpr, outputPath, overwrite, password)
+}
+
+// RotatePagesContext rotates selected pages clockwise with context cancellation.
+func RotatePagesContext(ctx context.Context, inputPath string, angle int, pagesExpr, outputPath string, overwrite bool, password string) (*RotateResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	switch angle {
 	case 90, 180, 270, -90, -180, -270:
 	default:
-		return nil, fmt.Errorf("지원하지 않는 회전 각도입니다 (%d): 90, 180, 270, -90만 가능합니다", angle)
+		return nil, fmt.Errorf("지원하지 않는 회전 각도입니다 (%d): 90, 180, 270, -90 중 하나여야 합니다", angle)
 	}
-	if pagesExpr == "" {
+	if strings.TrimSpace(pagesExpr) == "" {
 		pagesExpr = "all"
 	}
 
-	info, err := GetPDFInfo(inputPath, password)
+	info, err := GetPDFInfoContext(ctx, inputPath, password)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +324,7 @@ func RotatePages(inputPath string, angle int, pagesExpr, outputPath string, over
 
 	conf := newConfig(password)
 	if err := WithSafeOutput(outPath, func(tmpOut string) error {
-		return api.RotateFile(context.Background(), info.Path, tmpOut, angle, rotStrs, conf)
+		return api.RotateFile(ctx, info.Path, tmpOut, angle, rotStrs, conf)
 	}); err != nil {
 		return nil, fmt.Errorf("페이지 회전 실패: %w", err)
 	}
@@ -293,7 +338,15 @@ func RotatePages(inputPath string, angle int, pagesExpr, outputPath string, over
 
 // ReorderPages builds a PDF with pages in the exact sequence given by orderExpr.
 func ReorderPages(inputPath, orderExpr, outputPath string, overwrite bool, password string) (*ReorderResult, error) {
-	info, err := GetPDFInfo(inputPath, password)
+	return ReorderPagesContext(context.Background(), inputPath, orderExpr, outputPath, overwrite, password)
+}
+
+// ReorderPagesContext builds a PDF with pages in the exact sequence given by orderExpr with context cancellation.
+func ReorderPagesContext(ctx context.Context, inputPath, orderExpr, outputPath string, overwrite bool, password string) (*ReorderResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	info, err := GetPDFInfoContext(ctx, inputPath, password)
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +362,7 @@ func ReorderPages(inputPath, orderExpr, outputPath string, overwrite bool, passw
 
 	conf := newConfig(password)
 	if err := WithSafeOutput(outPath, func(tmpOut string) error {
-		return api.CollectFile(context.Background(), info.Path, tmpOut, orderStrs, conf)
+		return api.CollectFile(ctx, info.Path, tmpOut, orderStrs, conf)
 	}); err != nil {
 		return nil, fmt.Errorf("페이지 순서 변경 실패: %w", err)
 	}
@@ -320,4 +373,3 @@ func ReorderPages(inputPath, orderExpr, outputPath string, overwrite bool, passw
 		TotalPages: len(orderPages),
 	}, nil
 }
-

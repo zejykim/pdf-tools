@@ -1,32 +1,23 @@
 package mcpserver
 
 import (
-	"encoding/json"
+	"strings"
 
-	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// NewServer creates an MCP server instance with all PdfTools tools registered.
-func NewServer() *server.MCPServer {
-	s := server.NewMCPServer(
-		"pdftools",
-		"1.1.1",
-		server.WithToolCapabilities(false),
-	)
-	registerTools(s)
-	return s
-}
-
-func jsonResult(v any) (*mcp.CallToolResult, error) {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+// NewServer creates an MCP server instance with all 8 PdfTools tools registered.
+func NewServer(version string) *mcp.Server {
+	v := strings.TrimSpace(version)
+	if v == "" {
+		v = "dev"
 	}
-	return mcp.NewToolResultText(string(b)), nil
-}
 
-func errResult(err error) (*mcp.CallToolResult, error) {
-	return mcp.NewToolResultError(err.Error()), nil
-}
+	srv := mcp.NewServer(&mcp.Implementation{
+		Name:    "pdftools",
+		Version: v,
+	}, nil)
 
+	registerTools(srv)
+	return srv
+}

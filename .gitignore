@@ -1,5 +1,27 @@
-dist/
-installer/
+# Build & generated artifacts (keep /frontend/dist tracked!)
+/dist/
 *.exe
+*.dll
 *.syso
-IMPLEMENTATION_GUIDE.md
+*.ico
+*.test
+*.out
+coverage.*
+
+# Secrets & local environment config
+.env
+.env.*
+*.pem
+*.key
+mcp_settings.json
+
+# OS, editor & temporary files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.log
+*.tmp
+*.swp
+*~

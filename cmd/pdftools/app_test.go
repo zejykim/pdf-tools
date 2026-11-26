@@ -1,13 +1,19 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	mcpserver "github.com/jinyo/pdftools/internal/mcp"
 	"github.com/jinyo/pdftools/internal/pdf"
 )
 
@@ -30,7 +36,7 @@ func writeTestPNG(t *testing.T, path string) {
 }
 
 func TestAppBackendOperations(t *testing.T) {
-	app := NewApp()
+	app := NewApp(Version)
 	tmp := t.TempDir()
 
 	img1 := filepath.Join(tmp, "a.png")
@@ -93,16 +99,17 @@ func TestAppBackendOperations(t *testing.T) {
 }
 
 func TestAppMCPHTTPDefaultsToOffAndToggles(t *testing.T) {
-	app := NewApp()
+	app := NewApp(Version)
 	app.mcpPort = 18765
+	_, _ = app.ConfigureMCPHTTP(false, 18765)
 
 	st := app.GetMCPStatus()
-	if st.Running {
-		t.Fatalf("expected MCP HTTP to be OFF by default, got ON (%s)", st.Addr)
+	if st.Running || st.Port != 18765 {
+		t.Fatalf("expected MCP HTTP to be OFF at port 18765, got %+v", st)
 	}
 
 	st = app.ToggleMCPHTTP()
-	if !st.Running || st.Error != "" {
+	if !st.Running || st.Error != "" || st.Endpoint != "http://127.0.0.1:18765/mcp" {
 		t.Fatalf("expected ToggleMCPHTTP to start MCP HTTP, got %+v", st)
 	}
 
@@ -112,3 +119,106 @@ func TestAppMCPHTTPDefaultsToOffAndToggles(t *testing.T) {
 	}
 }
 
+func TestAppAPIHandlerEndpoints(t *testing.T) {
+	settingsFile := filepath.Join(t.TempDir(), "mcp_settings.json")
+	app := &App{
+		version: Version,
+		mcpHTTP: mcpserver.NewHTTPManagerWithSettings(Version, settingsFile),
+		mcpPort: mcpserver.DefaultHTTPPort,
+	}
+	handler := app.APIHandler()
+	tmp := t.TempDir()
+
+	// GET /api/about
+	wAbout := httptest.NewRecorder()
+	handler.ServeHTTP(wAbout, httptest.NewRequest(http.MethodGet, "/api/about", nil))
+	if wAbout.Code != http.StatusOK || !strings.Contains(wAbout.Body.String(), `"PDF Tools"`) || !strings.Contains(wAbout.Body.String(), "Kim Jinyoung") {
+		t.Fatalf("GET /api/about unexpected (%d): %s", wAbout.Code, wAbout.Body.String())
+	}
+
+	// GET /api/appicon.png
+	wIcon := httptest.NewRecorder()
+	handler.ServeHTTP(wIcon, httptest.NewRequest(http.MethodGet, "/api/appicon.png", nil))
+	if wIcon.Code != http.StatusOK || wIcon.Header().Get("Content-Type") != "image/png" || wIcon.Body.Len() == 0 {
+		t.Fatalf("GET /api/appicon.png failed (%d): ct=%s len=%d", wIcon.Code, wIcon.Header().Get("Content-Type"), wIcon.Body.Len())
+	}
+
+	// GET /api/licenses
+	wLic := httptest.NewRecorder()
+	handler.ServeHTTP(wLic, httptest.NewRequest(http.MethodGet, "/api/licenses", nil))
+	if wLic.Code != http.StatusOK || !strings.Contains(wLic.Body.String(), "pdfcpu") || !strings.Contains(wLic.Body.String(), "PDFium") {
+		t.Fatalf("GET /api/licenses unexpected (%d): len=%d", wLic.Code, wLic.Body.Len())
+	}
+
+	img := filepath.Join(tmp, "sample.png")
+	writeTestPNG(t, img)
+
+	// POST /api/images-to-pdf
+	body, _ := json.Marshal(map[string]any{
+		"input_paths": []string{img},
+		"page_size":   "a4",
+	})
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/images-to-pdf", bytes.NewReader(body)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("POST /api/images-to-pdf failed (%d): %s", w.Code, w.Body.String())
+	}
+	var i2p pdf.ImagesToPDFResult
+	if err := json.Unmarshal(w.Body.Bytes(), &i2p); err != nil || i2p.PageCount != 1 {
+		t.Fatalf("unexpected images-to-pdf payload: %s, err=%v", w.Body.String(), err)
+	}
+
+	// POST /api/pdf-to-images
+	p2iBody, _ := json.Marshal(map[string]any{
+		"input_path": i2p.OutputPath,
+		"pages":      "1",
+		"format":     "png",
+		"dpi":        100,
+	})
+	w2 := httptest.NewRecorder()
+	handler.ServeHTTP(w2, httptest.NewRequest(http.MethodPost, "/api/pdf-to-images", bytes.NewReader(p2iBody)))
+	if w2.Code != http.StatusOK {
+		t.Fatalf("POST /api/pdf-to-images failed (%d): %s", w2.Code, w2.Body.String())
+	}
+
+	// GET /api/mcp/status + POST /api/mcp/config (custom port + persistence)
+	w3 := httptest.NewRecorder()
+	handler.ServeHTTP(w3, httptest.NewRequest(http.MethodGet, "/api/mcp/status", nil))
+	if w3.Code != http.StatusOK {
+		t.Fatalf("GET /api/mcp/status failed: %d", w3.Code)
+	}
+
+	cfgBody, _ := json.Marshal(map[string]any{"enabled": true, "port": 18766})
+	w4 := httptest.NewRecorder()
+	handler.ServeHTTP(w4, httptest.NewRequest(http.MethodPost, "/api/mcp/config", bytes.NewReader(cfgBody)))
+	if w4.Code != http.StatusOK {
+		t.Fatalf("POST /api/mcp/config failed: %d", w4.Code)
+	}
+	var st mcpserver.HTTPStatus
+	_ = json.Unmarshal(w4.Body.Bytes(), &st)
+	if !st.Running || !st.Enabled || st.Port != 18766 || st.Endpoint != "http://127.0.0.1:18766/mcp" {
+		t.Fatalf("expected MCP HTTP running on 18766, got %+v", st)
+	}
+
+	// Invalid port error check
+	badBody, _ := json.Marshal(map[string]any{"enabled": true, "port": 70000})
+	wBad := httptest.NewRecorder()
+	handler.ServeHTTP(wBad, httptest.NewRequest(http.MethodPost, "/api/mcp/config", bytes.NewReader(badBody)))
+	var badSt mcpserver.HTTPStatus
+	_ = json.Unmarshal(wBad.Body.Bytes(), &badSt)
+	if badSt.Error == "" {
+		t.Fatalf("expected port validation error, got %+v", badSt)
+	}
+
+	// Stop server & verify persisted reload
+	_, _ = app.ConfigureMCPHTTP(false, 18766)
+	app2 := &App{
+		version: Version,
+		mcpHTTP: mcpserver.NewHTTPManagerWithSettings(Version, settingsFile),
+		mcpPort: mcpserver.DefaultHTTPPort,
+	}
+	reloaded := app2.InitMCPFromDisk()
+	if reloaded.Port != 18766 || reloaded.Running {
+		t.Fatalf("expected persisted port 18766 (stopped), got %+v", reloaded)
+	}
+}

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Tools</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 1. 상단 7개 탭 바 + 프로그램 정보(ⓘ) 버튼 -->
+    <header class="tab-bar" id="tab-bar" role="tablist">
+      <button class="tab-btn active" data-tab="merge">합치기</button>
+      <button class="tab-btn" data-tab="delete">지우기</button>
+      <button class="tab-btn" data-tab="extract">추출</button>
+      <button class="tab-btn" data-tab="rotate">회전</button>
+      <button class="tab-btn" data-tab="reorder">순서변경</button>
+      <button class="tab-btn" data-tab="pdf2img">PDF→이미지</button>
+      <button class="tab-btn" data-tab="img2pdf">이미지→PDF</button>
+      <button class="info-btn" id="btn-about" type="button" title="프로그램 정보 및 MCP 설정" aria-label="프로그램 정보">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M12 16v-4"></path>
+          <path d="M12 8h.01"></path>
+        </svg>
+      </button>
+    </header>
+
+    <!-- 2. 중앙 드래그 앤 드롭 & 메타데이터 리스트 영역 -->
+    <main class="workspace">
+      <section class="drop-zone" id="drop-zone" data-file-drop-target>
+        <div class="drop-header">
+          <span class="drop-hint" id="drop-hint">여기에 PDF 파일을 드래그 앤 드롭하세요 (미리보기 없음 · 즉시 로드)</span>
+          <div class="drop-actions">
+            <button class="btn-outline" id="btn-sort-asc" title="파일 이름 오름차순 정렬" style="display:none;">이름 ↑</button>
+            <button class="btn-outline" id="btn-sort-desc" title="파일 이름 내림차순 정렬" style="display:none;">이름 ↓</button>
+            <button class="btn-outline" id="btn-clear" title="목록 비우기" style="display:none;">비우기</button>
+            <button class="btn-outline" id="btn-select">+ 파일 선택</button>
+          </div>
+        </div>
+
+        <div class="file-list" id="file-list">
+          <div class="empty-state" id="empty-state">
+            파일을 이 영역에 끌어다 놓거나 <strong>+ 파일 선택</strong> 버튼을 누르세요.
+          </div>
+        </div>
+
+        <div class="password-bar" id="password-bar" style="display:none;">
+          <span class="pw-label">암호화된 PDF:</span>
+          <input type="password" id="pdf-password" class="input-sm" placeholder="비밀번호 입력" />
+          <button class="btn-outline" id="btn-unlock">잠금 해제</button>
+        </div>
+      </section>
+
+      <!-- 3. 하단 작업 옵션 & 실행 영역 (선택된 탭별 동적 렌더링) -->
+      <section class="options-panel" id="options-panel"></section>
+    </main>
+
+    <!-- 4. 최하단 상태바 -->
+    <footer class="status-bar">
+      <div class="status-left">
+        <span class="status-text" id="status-text">준비됨</span>
+        <button class="btn-link" id="btn-reveal" style="display:none;">폴더 열기</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 5. 프로그램 정보 모달 (ⓘ) -->
+  <div class="modal-backdrop" id="about-modal" style="display:none;" role="dialog" aria-modal="true" aria-label="프로그램 정보">
+    <div class="modal-card" id="about-modal-card">
+      <div class="modal-header">
+        <div class="modal-brand">
+          <img src="/api/appicon.png" alt="PDF Tools" class="modal-icon" />
+          <div class="modal-brand-text">
+            <div class="modal-title-row">
+              <h2 class="modal-title" id="about-name">PDF Tools</h2>
+              <span class="version-badge" id="about-version">2.0.0</span>
+            </div>
+            <p class="modal-subtitle" id="about-desc">경량 PDF 편집·변환 도구</p>
+          </div>
+        </div>
+        <button type="button" class="modal-close-icon" id="btn-about-close-x" aria-label="닫기" title="닫기">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18"></path>
+            <path d="m6 6 12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <!-- MCP 서버 (Streamable HTTP) -->
+        <div class="about-box">
+          <div class="mcp-top-row">
+            <div class="mcp-title-group">
+              <svg class="about-ico" id="mcp-radio-ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path>
+                <path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path>
+                <circle cx="12" cy="12" r="2"></circle>
+                <path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path>
+                <path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path>
+              </svg>
+              <span class="about-box-title">MCP 서버 (Streamable HTTP)</span>
+              <span class="mcp-state-badge" id="mcp-state-badge">꺼짐</span>
+            </div>
+            <button type="button" role="switch" aria-checked="false" aria-label="MCP Streamable HTTP 서버 켜기/끄기" class="switch-btn" id="mcp-switch">
+              <span class="switch-knob"></span>
+            </button>
+          </div>
+
+          <div class="mcp-port-row">
+            <div class="mcp-port-controls">
+              <label for="mcp-port-input" class="mcp-port-label">포트</label>
+              <input id="mcp-port-input" type="text" inputmode="numeric" maxlength="5" class="mcp-port-input" value="8765" />
+              <button type="button" id="btn-mcp-apply" class="btn-apply" style="display:none;">적용</button>
+            </div>
+            <div class="mcp-endpoint-wrap">
+              <code class="mcp-endpoint" id="mcp-endpoint-text">http://127.0.0.1:8765/mcp</code>
+              <button type="button" id="btn-mcp-copy" class="copy-btn" title="MCP 주소 복사" aria-label="MCP 주소 복사">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="mcp-error-text" id="mcp-error-text" style="display:none;"></div>
+        </div>
+
+        <!-- Developer -->
+        <div class="about-box about-dev-box">
+          <svg class="about-ico dev-ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m18 16 4-4-4-4"></path>
+            <path d="m6 8-4 4 4 4"></path>
+            <path d="m14.5 4-5 16"></path>
+          </svg>
+          <div class="dev-content">
+            <div class="about-box-title">Developer</div>
+            <div class="dev-credit">Vibe-coded by <strong>Kim Jinyoung</strong>.</div>
+          </div>
+        </div>
+
+        <!-- 오픈소스 라이선스 고지 -->
+        <div class="license-section">
+          <div class="license-heading">
+            <svg class="license-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path>
+              <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path>
+              <path d="M7 21h10"></path>
+              <path d="M12 3v18"></path>
+              <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"></path>
+            </svg>
+            <span>오픈소스 라이선스 고지</span>
+          </div>
+
+          <div class="license-toolbar">
+            <div class="seg-tabs">
+              <button type="button" class="seg-tab active" id="btn-lic-summary">요약</button>
+              <button type="button" class="seg-tab" id="btn-lic-full">전문 보기 (THIRD_PARTY_LICENSES.txt)</button>
+            </div>
+            <button type="button" class="copy-text-btn" id="btn-lic-copy" style="display:none;">복사</button>
+          </div>
+
+          <div class="license-scroll-box" id="license-summary-box"></div>
+          <div class="license-scroll-box" id="license-full-box" style="display:none;">
+            <div class="license-loading" id="license-full-status" style="display:none;"></div>
+            <pre class="license-full-pre" id="license-full-pre"></pre>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn-outline modal-close-btn" id="btn-about-close-footer">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -33,9 +33,9 @@ type ImagesToPDFResult struct {
 
 // GetImageInfo reads image dimensions and format from file header.
 func GetImageInfo(path string) (*ImageInfo, error) {
-	absPath, err := filepath.Abs(path)
-	if err != nil {
-		return nil, err
+	absPath := NormalizeAbsPath(path)
+	if absPath == "" {
+		return nil, fmt.Errorf("이미지 파일 경로가 비어 있습니다")
 	}
 	stat, err := os.Stat(absPath)
 	if err != nil {
@@ -63,15 +63,23 @@ func GetImageInfo(path string) (*ImageInfo, error) {
 
 // ImagesToPDF converts one or more PNG/JPG images into a single PDF file.
 func ImagesToPDF(inputPaths []string, pageSize, outputPath string) (*ImagesToPDFResult, error) {
+	return ImagesToPDFContext(context.Background(), inputPaths, pageSize, outputPath, false)
+}
+
+// ImagesToPDFContext converts one or more PNG/JPG images into a single PDF file with context cancellation.
+func ImagesToPDFContext(ctx context.Context, inputPaths []string, pageSize, outputPath string, overwrite bool) (*ImagesToPDFResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if len(inputPaths) == 0 {
-		return nil, fmt.Errorf("변환할 이미지 파일이 없습니다")
+		return nil, fmt.Errorf("변환할 이미지 파일이 최소 1개 이상 필요합니다")
 	}
 
 	absInputs := make([]string, len(inputPaths))
 	for i, p := range inputPaths {
-		abs, err := filepath.Abs(p)
-		if err != nil {
-			return nil, err
+		abs := NormalizeAbsPath(p)
+		if abs == "" {
+			return nil, fmt.Errorf("이미지 파일 경로가 비어 있습니다 (인덱스 %d)", i)
 		}
 		if _, err := os.Stat(abs); err != nil {
 			return nil, fmt.Errorf("이미지 파일을 찾을 수 없습니다 (%s): %w", p, err)
@@ -83,7 +91,7 @@ func ImagesToPDF(inputPaths []string, pageSize, outputPath string) (*ImagesToPDF
 		absInputs[i] = abs
 	}
 
-	outPath, err := ResolveImagesToPDFOutput(absInputs[0], outputPath)
+	outPath, err := ResolveImagesToPDFOutput(absInputs[0], outputPath, overwrite)
 	if err != nil {
 		return nil, err
 	}
@@ -104,12 +112,12 @@ func ImagesToPDF(inputPaths []string, pageSize, outputPath string) (*ImagesToPDF
 		imp = pdfcpu.DefaultImportConfig()
 		imp.Pos = types.Full
 	} else {
-		return nil, fmt.Errorf("지원하지 않는 용지 크기 옵션입니다 (%s): a3, a4 또는 original만 가능합니다", pageSize)
+		return nil, fmt.Errorf("지원하지 않는 용지 크기 옵션입니다 (%s): 'a3', 'a4', 'original' 중 하나여야 합니다", pageSize)
 	}
 
 	conf := newConfig("")
 	if err := WithSafeOutput(outPath, func(tmpOut string) error {
-		return api.ImportImagesFile(context.Background(), absInputs, tmpOut, imp, conf)
+		return api.ImportImagesFile(ctx, absInputs, tmpOut, imp, conf)
 	}); err != nil {
 		return nil, fmt.Errorf("이미지 → PDF 변환 실패: %w", err)
 	}
@@ -119,4 +127,3 @@ func ImagesToPDF(inputPaths []string, pageSize, outputPath string) (*ImagesToPDF
 		PageCount:  len(absInputs),
 	}, nil
 }
-
