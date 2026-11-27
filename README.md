@@ -121,7 +121,10 @@ go test -count=1 ./...
 
 ---
 
-## 관련 문서
+## 관련 문서 및 라이선스
 
 - **변경 이력**: [CHANGELOG.md](CHANGELOG.md)
 - **개발자 및 에이전트 가이드**: [AGENTS.md](AGENTS.md)
+- **프로젝트 라이선스**: **PolyForm Internal Use License 1.0.0** (Copyright © 2026 Kim Jinyoung) — 개인 및 사내 업무 목적의 내부 사용·수정은 허용되며 외부 재배포 및 외부 대상 상용 서비스 제공은 제한됩니다. 자세한 전문은 [LICENSE](LICENSE)를 참고하세요.
+- **서드파티 오픈소스 고지**: 포함된 외부 라이브러리는 각 원래의 퍼미시브 라이선스(MIT, Apache-2.0, BSD, Zlib, FTL 등 — GPL/AGPL/LGPL 미포함)가 유지되며, 전체 고지 문구는 [assets/THIRD_PARTY_LICENSES.txt](assets/THIRD_PARTY_LICENSES.txt) 및 앱 내 **`ⓘ` (프로그램 정보)** 창에서 확인할 수 있습니다.
+- **Developer**: *Vibe-coded by Kim Jinyoung.*
