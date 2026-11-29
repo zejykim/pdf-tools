@@ -7,14 +7,14 @@ import (
 	"os"
 	"strings"
 
-	"github.com/jinyo/pdftools"
-	mcpserver "github.com/jinyo/pdftools/internal/mcp"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/zejykim/pdf-tools"
+	mcpserver "github.com/zejykim/pdf-tools/internal/mcp"
 )
 
 // Version identifies the current PDF Tools application release.
-const Version = "2.0.0"
+const Version = "2.0.1"
 
 func main() {
 	// Always route logs to stderr so MCP --stdio stdout stays strictly JSON-RPC only.

@@ -13,8 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	mcpserver "github.com/jinyo/pdftools/internal/mcp"
-	"github.com/jinyo/pdftools/internal/pdf"
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	mcpserver "github.com/zejykim/pdf-tools/internal/mcp"
+	"github.com/zejykim/pdf-tools/internal/pdf"
 )
 
 func writeTestPNG(t *testing.T, path string) {
@@ -220,5 +222,72 @@ func TestAppAPIHandlerEndpoints(t *testing.T) {
 	reloaded := app2.InitMCPFromDisk()
 	if reloaded.Port != 18766 || reloaded.Running {
 		t.Fatalf("expected persisted port 18766 (stopped), got %+v", reloaded)
+	}
+}
+
+func TestRevealInExplorerPathValidation(t *testing.T) {
+	app := NewApp(Version)
+	if err := app.RevealInExplorer(""); err != nil {
+		t.Fatalf("expected nil for empty path, got %v", err)
+	}
+	if err := app.RevealInExplorer(filepath.Join(t.TempDir(), "does_not_exist.pdf")); err == nil {
+		t.Fatalf("expected error for non-existent path")
+	}
+}
+
+func TestInspectPDFPasswordClassification(t *testing.T) {
+	app := NewApp(Version)
+	handler := app.APIHandler()
+	tmp := t.TempDir()
+
+	img := filepath.Join(tmp, "a.png")
+	writeTestPNG(t, img)
+	plainRes, err := pdf.ImagesToPDF([]string{img}, "a4", filepath.Join(tmp, "plain.pdf"))
+	if err != nil {
+		t.Fatalf("ImagesToPDF failed: %v", err)
+	}
+	encPath := filepath.Join(tmp, "enc.pdf")
+	conf := model.NewAESConfiguration("secret123", "owner123", 256)
+	if err := api.EncryptFile(t.Context(), plainRes.OutputPath, encPath, conf); err != nil {
+		t.Fatalf("EncryptFile failed: %v", err)
+	}
+
+	inspectReq := func(path, pw string) FileItem {
+		t.Helper()
+		payload, _ := json.Marshal(map[string]string{"path": path, "password": pw})
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/inspect-pdf", bytes.NewReader(payload)))
+		if w.Code != http.StatusOK {
+			t.Fatalf("inspect-pdf failed (%d): %s", w.Code, w.Body.String())
+		}
+		var item FileItem
+		if err := json.Unmarshal(w.Body.Bytes(), &item); err != nil {
+			t.Fatalf("unmarshal FileItem: %v", err)
+		}
+		return item
+	}
+
+	itemEmpty := inspectReq(encPath, "")
+	if !itemEmpty.NeedsPassword || itemEmpty.WrongPassword || itemEmpty.SizeLabel != "암호 확인 필요" {
+		t.Fatalf("unexpected empty-password FileItem: %+v", itemEmpty)
+	}
+
+	itemWrong := inspectReq(encPath, "wrong")
+	if !itemWrong.NeedsPassword || !itemWrong.WrongPassword || itemWrong.SizeLabel != "암호가 올바르지 않습니다" {
+		t.Fatalf("unexpected wrong-password FileItem: %+v", itemWrong)
+	}
+
+	itemOK := inspectReq(encPath, "secret123")
+	if itemOK.NeedsPassword || itemOK.WrongPassword || !itemOK.Encrypted || itemOK.PageCount != 1 {
+		t.Fatalf("unexpected unlocked FileItem: %+v", itemOK)
+	}
+
+	corruptPath := filepath.Join(tmp, "corrupt.pdf")
+	if err := os.WriteFile(corruptPath, []byte("broken pdf encrypt password"), 0o644); err != nil {
+		t.Fatalf("write corrupt: %v", err)
+	}
+	itemCorrupt := inspectReq(corruptPath, "")
+	if itemCorrupt.NeedsPassword || itemCorrupt.WrongPassword || itemCorrupt.Error == "" {
+		t.Fatalf("unexpected corrupt FileItem: %+v", itemCorrupt)
 	}
 }

@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-11-29
+
+### Fixed
+- **페이지별 분할 추출 파일명·페이지 불일치 수정**: 10페이지 이상 문서를 개별 파일(`split=true`)로 추출할 때 사전순 정렬로 인해 출력 파일명의 페이지 번호와 실제 내용이 어긋나던 문제를 수정했습니다.
+- **파일 저장 시 기존 파일 보호 강화**: 파일 교체 과정에서 오류 발생 시 기존 파일(또는 `overwrite=true`로 지정된 원본 PDF)을 먼저 삭제하지 않고 보존하도록 안전성을 개선했습니다.
+- **초대형 페이지 이미지 변환 보호**: `PDF → 이미지` 변환 시 렌더링 예상 픽셀 수가 허용 상한(1억 px)을 초과할 경우 메모리 고갈을 방지하기 위해 권장 최대 DPI 안내와 함께 사전 차단합니다.
+- **암호화 PDF 오류 및 폴더 열기 안내 개선**: 비밀번호 미입력과 비밀번호 오류를 구분해 안내하고, 존재하지 않는 경로에 대해 폴더 열기 요청 시 오류를 반환하도록 보완했습니다.
+
+### Changed
+- **원본 덮어쓰기 확인 대화상자 추가**: GUI의 지우기·회전·순서변경 탭에서 덮어쓰기를 선택한 상태로 실행할 때 확인 모달을 표시합니다.
+- **MCP HTTP 보안 및 도구 메타데이터 강화**:
+  - CLI `mcp --http` 모드에서 기본 루프백 호스트 외 바인딩 시 `--allow-remote` 플래그를 필수로 요구하며, `/mcp` 엔드포인트에 교차 출처 요청 차단을 적용했습니다.
+  - `overwrite` 옵션을 지원하는 모든 쓰기 MCP 도구(7종)의 `ToolAnnotations` `destructiveHint`를 `true`로 통일했습니다.
+
 ## [2.0.0] - 2026-11-26
 
 ### Changed (Breaking)

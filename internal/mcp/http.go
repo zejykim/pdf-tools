@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zejykim/pdf-tools/internal/pdf"
 )
 
 const (
@@ -96,9 +97,11 @@ func NewHTTPHandler(version, addr string) http.Handler {
 		MaxRequestBodyBytes: defaultMaxBodyBytes,
 	})
 
+	protectedStreamHandler := http.NewCrossOriginProtection().Handler(streamHandler)
+
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", streamHandler)
-	mux.Handle("/mcp/", streamHandler)
+	mux.Handle("/mcp", protectedStreamHandler)
+	mux.Handle("/mcp/", protectedStreamHandler)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -403,11 +406,8 @@ func (m *HTTPManager) saveSettingsLocked(enabled bool, port int) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpPath, m.settingsPath); err != nil {
-		_ = os.Remove(m.settingsPath)
-		if err2 := os.Rename(tmpPath, m.settingsPath); err2 != nil {
-			return err2
-		}
+	if err := pdf.ReplaceFile(tmpPath, m.settingsPath); err != nil {
+		return err
 	}
 	cleanup = false
 	return nil

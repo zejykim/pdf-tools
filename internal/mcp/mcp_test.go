@@ -51,7 +51,7 @@ func createMCPTestPNG(t *testing.T, path string) {
 }
 
 func TestHTTPHandlerEndpointsAndLegacySSEDisabled(t *testing.T) {
-	handler := NewHTTPHandler("2.0.0", "127.0.0.1:8765")
+	handler := NewHTTPHandler("2.0.1", "127.0.0.1:8765")
 
 	// 1. Test /health
 	w := httptest.NewRecorder()
@@ -110,8 +110,20 @@ func TestHTTPHandlerEndpointsAndLegacySSEDisabled(t *testing.T) {
 		if tool.Annotations == nil {
 			t.Fatalf("expected ToolAnnotations on %s", tool.Name)
 		}
-		if tool.Name == "pdf_get_info" && !tool.Annotations.ReadOnlyHint {
-			t.Fatalf("expected ReadOnlyHint=true on pdf_get_info")
+		if tool.Name == "pdf_get_info" {
+			if !tool.Annotations.ReadOnlyHint {
+				t.Fatalf("expected ReadOnlyHint=true on pdf_get_info")
+			}
+			if tool.Annotations.DestructiveHint == nil || *tool.Annotations.DestructiveHint {
+				t.Fatalf("expected DestructiveHint=false on pdf_get_info")
+			}
+		} else {
+			if tool.Annotations.ReadOnlyHint {
+				t.Fatalf("expected ReadOnlyHint=false on %s", tool.Name)
+			}
+			if tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
+				t.Fatalf("expected DestructiveHint=true on %s", tool.Name)
+			}
 		}
 	}
 	for name, seen := range expectedNames {
@@ -119,11 +131,45 @@ func TestHTTPHandlerEndpointsAndLegacySSEDisabled(t *testing.T) {
 			t.Fatalf("missing tool %s", name)
 		}
 	}
+
+	// 4. Verify CrossOriginProtection rejects cross-origin browser requests to /mcp
+	reqCross := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{}`))
+	reqCross.Header.Set("Origin", "https://evil.example")
+	reqCross.Header.Set("Sec-Fetch-Site", "cross-site")
+	wCross := httptest.NewRecorder()
+	handler.ServeHTTP(wCross, reqCross)
+	if wCross.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden for cross-origin POST /mcp, got %d", wCross.Code)
+	}
+}
+
+func TestRunHTTPRemoteHostGuard(t *testing.T) {
+	err := Run("2.0.1", []string{"--http", "--host", "0.0.0.0"})
+	if err == nil || !strings.Contains(err.Error(), "--allow-remote") {
+		t.Fatalf("expected --allow-remote error for 0.0.0.0, got %v", err)
+	}
+
+	loopbackCases := map[string]bool{
+		"127.0.0.1":   true,
+		"localhost":   true,
+		"LOCALHOST":   true,
+		"::1":         true,
+		"[::1]":       true,
+		"":            true,
+		"0.0.0.0":     false,
+		"192.168.1.2": false,
+		"example.com": false,
+	}
+	for host, want := range loopbackCases {
+		if got := isLoopbackHost(host); got != want {
+			t.Fatalf("isLoopbackHost(%q) = %v, want %v", host, got, want)
+		}
+	}
 }
 
 func TestMCPToolRoundTripAndErrors(t *testing.T) {
 	ctx := context.Background()
-	srv := NewServer("2.0.0")
+	srv := NewServer("2.0.1")
 	t1, t2 := mcp.NewInMemoryTransports()
 
 	serverSess, err := srv.Connect(ctx, t1, nil)

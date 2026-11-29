@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  windows-build-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Check formatting (gofmt)
+        shell: pwsh
+        run: |
+          $unformatted = gofmt -l .
+          if ($unformatted) {
+            Write-Error "Unformatted files:`n$unformatted"
+            exit 1
+          }
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run tests
+        run: go test -count=1 -v ./...
+
+      - name: Build Windows single binary (CGO_ENABLED=0)
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = "0"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          go build -trimpath -tags production -ldflags "-w -s -H=windowsgui" -o dist/pdf-tools.exe ./cmd/pdftools
+
+  core-pure-go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test pure-Go core packages (CGO_ENABLED=0)
+        env:
+          CGO_ENABLED: "0"
+        run: go test -count=1 ./internal/...

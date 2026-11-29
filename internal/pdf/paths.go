@@ -1,10 +1,15 @@
 package pdf
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
+	"time"
 )
 
 // NormalizeAbsPath returns a cleaned absolute path (or empty string if blank).
@@ -66,19 +71,23 @@ func FileStem(path string) string {
 	return strings.TrimSuffix(base, filepath.Ext(base))
 }
 
+func resolveExplicitOutput(outputPath string, overwrite bool) (string, error) {
+	abs := NormalizeAbsPath(outputPath)
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		return "", err
+	}
+	if !overwrite {
+		return UniqueFilePath(abs), nil
+	}
+	return abs, nil
+}
+
 // ResolveOutputFile determines the target output PDF path while protecting existing files by default.
 func ResolveOutputFile(inputPath, outputPath, suffix string, overwrite bool) (string, error) {
-	absIn := NormalizeAbsPath(inputPath)
 	if strings.TrimSpace(outputPath) != "" {
-		abs := NormalizeAbsPath(outputPath)
-		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-			return "", err
-		}
-		if !overwrite {
-			return UniqueFilePath(abs), nil
-		}
-		return abs, nil
+		return resolveExplicitOutput(outputPath, overwrite)
 	}
+	absIn := NormalizeAbsPath(inputPath)
 	if overwrite {
 		return absIn, nil
 	}
@@ -91,14 +100,7 @@ func ResolveOutputFile(inputPath, outputPath, suffix string, overwrite bool) (st
 // ResolveMergeOutput determines the output path for merging multiple PDFs.
 func ResolveMergeOutput(firstInputPath, outputPath string, overwrite bool) (string, error) {
 	if strings.TrimSpace(outputPath) != "" {
-		abs := NormalizeAbsPath(outputPath)
-		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-			return "", err
-		}
-		if !overwrite {
-			return UniqueFilePath(abs), nil
-		}
-		return abs, nil
+		return resolveExplicitOutput(outputPath, overwrite)
 	}
 	absFirst := NormalizeAbsPath(firstInputPath)
 	dir := filepath.Dir(absFirst)
@@ -109,14 +111,7 @@ func ResolveMergeOutput(firstInputPath, outputPath string, overwrite bool) (stri
 // ResolveImagesToPDFOutput determines the output path for images-to-PDF conversion.
 func ResolveImagesToPDFOutput(firstImagePath, outputPath string, overwrite bool) (string, error) {
 	if strings.TrimSpace(outputPath) != "" {
-		abs := NormalizeAbsPath(outputPath)
-		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-			return "", err
-		}
-		if !overwrite {
-			return UniqueFilePath(abs), nil
-		}
-		return abs, nil
+		return resolveExplicitOutput(outputPath, overwrite)
 	}
 	absFirst := NormalizeAbsPath(firstImagePath)
 	dir := filepath.Dir(absFirst)
@@ -140,8 +135,36 @@ func ResolveOutputDir(inputPath, outputDir, defaultSuffix string) (string, error
 	return dir, nil
 }
 
+func isTransientRenameError(err error) bool {
+	if errors.Is(err, fs.ErrPermission) {
+		return true
+	}
+	if runtime.GOOS == "windows" {
+		var errno syscall.Errno
+		if errors.As(err, &errno) && (errno == 32 || errno == 33) {
+			// ERROR_SHARING_VIOLATION (32) or ERROR_LOCK_VIOLATION (33)
+			return true
+		}
+	}
+	return false
+}
+
+// ReplaceFile moves tmpPath onto targetPath atomically without ever deleting targetPath first.
+func ReplaceFile(tmpPath, targetPath string) error {
+	const maxRetries = 5
+	const retryDelay = 50 * time.Millisecond
+
+	err := os.Rename(tmpPath, targetPath)
+	for attempt := 0; err != nil && attempt < maxRetries && isTransientRenameError(err); attempt++ {
+		time.Sleep(retryDelay)
+		err = os.Rename(tmpPath, targetPath)
+	}
+	return err
+}
+
 // WithSafeOutput executes fn writing to an isolated temporary file in targetOut's directory,
-// then atomically moves it to targetOut. This safely handles overwrite=true on Windows.
+// then atomically moves it to targetOut. This safely handles overwrite=true without deleting
+// the destination before a successful rename.
 func WithSafeOutput(targetOut string, fn func(tmpOut string) error) error {
 	absTarget := NormalizeAbsPath(targetOut)
 	dir := filepath.Dir(absTarget)
@@ -161,13 +184,9 @@ func WithSafeOutput(targetOut string, fn func(tmpOut string) error) error {
 		return err
 	}
 
-	if err := os.Rename(tmpPath, absTarget); err != nil {
-		// On Windows, if destination exists, remove then rename.
-		_ = os.Remove(absTarget)
-		if err2 := os.Rename(tmpPath, absTarget); err2 != nil {
-			_ = os.Remove(tmpPath)
-			return err2
-		}
+	if err := ReplaceFile(tmpPath, absTarget); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
 	}
 	return nil
 }

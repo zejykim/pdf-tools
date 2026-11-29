@@ -1,4 +1,4 @@
-module github.com/jinyo/pdftools
+module github.com/zejykim/pdf-tools
 
 go 1.27.0
 

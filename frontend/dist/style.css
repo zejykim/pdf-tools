@@ -976,3 +976,34 @@ body.is-reordering * {
 .modal-close-btn {
   padding: 5px 14px;
 }
+
+.confirm-modal-card {
+  max-width: 380px;
+}
+
+.confirm-message {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--label);
+  word-break: break-word;
+}
+
+.confirm-footer {
+  gap: 8px;
+}
+
+.btn-danger {
+  border: none;
+  background: var(--danger);
+  color: #ffffff;
+  border-radius: 6px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.btn-danger:hover {
+  opacity: 0.92;
+}

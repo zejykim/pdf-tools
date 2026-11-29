@@ -81,6 +81,7 @@
 | `--http` | Streamable HTTP 기반 MCP 서버 실행 | `false` |
 | `--host` | HTTP 모드 바인딩 호스트 | `127.0.0.1` |
 | `--port` | HTTP 모드 포트 번호 | `8765` |
+| `--allow-remote` | 루프백(`127.0.0.1`, `localhost`, `::1`) 외 호스트 바인딩 허용 (인증 없음 — 신뢰된 네트워크 전용) | `false` |
 
 ```json
 {

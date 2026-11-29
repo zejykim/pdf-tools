@@ -5,11 +5,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 )
+
+var extractedPageSuffixRe = regexp.MustCompile(`(?i)_page_(\d+)\.pdf$`)
 
 // MergeResult summarizes pdf_merge execution.
 type MergeResult struct {
@@ -241,39 +245,55 @@ func ExtractPagesContext(ctx context.Context, inputPath, pagesExpr string, split
 	if err != nil {
 		return nil, err
 	}
-	var tmpFiles []string
+	type extractedPart struct {
+		pageNum int
+		path    string
+	}
+	var parts []extractedPart
 	for _, e := range entries {
-		if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".pdf") {
-			tmpFiles = append(tmpFiles, filepath.Join(tmpDir, e.Name()))
+		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".pdf") {
+			continue
+		}
+		m := extractedPageSuffixRe.FindStringSubmatch(e.Name())
+		if len(m) != 2 {
+			return nil, fmt.Errorf("예상하지 못한 추출 파일 이름 형식입니다: %s", e.Name())
+		}
+		pageNum, err := strconv.Atoi(m[1])
+		if err != nil || pageNum <= 0 {
+			return nil, fmt.Errorf("추출 파일에서 페이지 번호를 파싱할 수 없습니다: %s", e.Name())
+		}
+		parts = append(parts, extractedPart{
+			pageNum: pageNum,
+			path:    filepath.Join(tmpDir, e.Name()),
+		})
+	}
+	sort.Slice(parts, func(i, j int) bool {
+		return parts[i].pageNum < parts[j].pageNum
+	})
+
+	if len(parts) != len(extPages) {
+		return nil, fmt.Errorf("추출된 파일 수(%d)가 선택한 페이지 수(%d)와 일치하지 않습니다", len(parts), len(extPages))
+	}
+	for i, part := range parts {
+		if part.pageNum != extPages[i] {
+			return nil, fmt.Errorf("추출된 페이지 번호(%d)가 요청한 페이지(%d)와 일치하지 않습니다", part.pageNum, extPages[i])
 		}
 	}
-	sort.Strings(tmpFiles)
 
 	stem := FileStem(info.Path)
-	outPaths := make([]string, 0, len(tmpFiles))
-	for i, src := range tmpFiles {
+	outPaths := make([]string, 0, len(parts))
+	for _, part := range parts {
 		if err := ctx.Err(); err != nil {
 			for _, p := range outPaths {
 				_ = os.Remove(p)
 			}
 			return nil, err
 		}
-		pageNum := i + 1
-		if i < len(extPages) {
-			pageNum = extPages[i]
-		}
-		dst := NormalizeAbsPath(filepath.Join(outDir, fmt.Sprintf("%s_p%03d.pdf", stem, pageNum)))
+		dst := NormalizeAbsPath(filepath.Join(outDir, fmt.Sprintf("%s_p%03d.pdf", stem, part.pageNum)))
 		if !overwrite {
 			dst = UniqueFilePath(dst)
 		}
-		if err := os.Rename(src, dst); err != nil {
-			if overwrite {
-				_ = os.Remove(dst)
-				if err2 := os.Rename(src, dst); err2 == nil {
-					outPaths = append(outPaths, dst)
-					continue
-				}
-			}
+		if err := ReplaceFile(part.path, dst); err != nil {
 			for _, p := range outPaths {
 				_ = os.Remove(p)
 			}

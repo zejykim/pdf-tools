@@ -74,7 +74,7 @@
           <div class="modal-brand-text">
             <div class="modal-title-row">
               <h2 class="modal-title" id="about-name">PDF Tools</h2>
-              <span class="version-badge" id="about-version">2.0.0</span>
+              <span class="version-badge" id="about-version">-</span>
             </div>
             <p class="modal-subtitle" id="about-desc">경량 PDF 편집·변환 도구</p>
           </div>
@@ -171,6 +171,30 @@
 
       <div class="modal-footer">
         <button type="button" class="btn-outline modal-close-btn" id="btn-about-close-footer">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. 원본 덮어쓰기 확인 모달 -->
+  <div class="modal-backdrop" id="confirm-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-card confirm-modal-card">
+      <div class="modal-header">
+        <div class="modal-brand-text">
+          <h2 class="modal-title" id="confirm-title">원본 덮어쓰기 확인</h2>
+        </div>
+        <button type="button" class="modal-close-icon" id="btn-confirm-close-x" aria-label="닫기" title="닫기">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18"></path>
+            <path d="m6 6 12 12"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="confirm-message" id="confirm-message"></p>
+      </div>
+      <div class="modal-footer confirm-footer">
+        <button type="button" class="btn-outline modal-close-btn" id="btn-confirm-cancel">취소</button>
+        <button type="button" class="btn-danger" id="btn-confirm-ok">덮어쓰기 실행</button>
       </div>
     </div>
   </div>

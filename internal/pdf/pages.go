@@ -132,4 +132,3 @@ func parseEndpoint(tok string, totalPages int) (int, error) {
 	}
 	return n, nil
 }
-

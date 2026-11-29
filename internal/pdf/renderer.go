@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,10 +26,11 @@ import (
 )
 
 const (
-	DefaultDPI         = 150
-	MinDPI             = 72
-	MaxDPI             = 600
-	DefaultIdleTimeout = 60 * time.Second
+	DefaultDPI               = 150
+	MinDPI                   = 72
+	MaxDPI                   = 600
+	MaxRenderPixels    int64 = 100_000_000
+	DefaultIdleTimeout       = 60 * time.Second
 )
 
 // PDFToImagesResult summarizes pdf_to_images execution.
@@ -434,6 +436,34 @@ func (r *Renderer) PDFToImages(
 		return nil, err
 	}
 
+	for _, pageNum := range targetPages {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		sizeResp, err := inst.FPDF_GetPageSizeByIndex(&requests.FPDF_GetPageSizeByIndex{
+			Document: docResp.Document,
+			Index:    pageNum - 1,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("%d페이지 크기 조회 실패: %w", pageNum, err)
+		}
+		wPx := math.Ceil(sizeResp.Width / 72.0 * float64(dpi))
+		hPx := math.Ceil(sizeResp.Height / 72.0 * float64(dpi))
+		if wPx*hPx > float64(MaxRenderPixels) {
+			recDPI := 0
+			if sizeResp.Width > 0 && sizeResp.Height > 0 {
+				recDPI = int(math.Floor(72.0 * math.Sqrt(float64(MaxRenderPixels)/(sizeResp.Width*sizeResp.Height))))
+				if recDPI > MaxDPI {
+					recDPI = MaxDPI
+				}
+			}
+			if recDPI < MinDPI {
+				return nil, fmt.Errorf("%d페이지 렌더링 크기가 너무 큽니다 (%.0f×%.0f px, 최대 %d px): 페이지 크기가 최소 DPI(%d)에서도 허용 상한을 초과합니다", pageNum, wPx, hPx, MaxRenderPixels, MinDPI)
+			}
+			return nil, fmt.Errorf("%d페이지 렌더링 크기가 너무 큽니다 (%.0f×%.0f px, 최대 %d px): DPI를 낮추세요 (권장 최대 DPI: %d)", pageNum, wPx, hPx, MaxRenderPixels, recDPI)
+		}
+	}
+
 	outDir, err := ResolveOutputDir(absPath, outputDir, "_pages")
 	if err != nil {
 		return nil, err
@@ -528,11 +558,8 @@ func saveImageFileAtomic(targetPath string, img image.Image, format string) erro
 		return closeErr
 	}
 
-	if err := os.Rename(tmpPath, targetPath); err != nil {
-		_ = os.Remove(targetPath)
-		if err2 := os.Rename(tmpPath, targetPath); err2 != nil {
-			return err2
-		}
+	if err := ReplaceFile(tmpPath, targetPath); err != nil {
+		return err
 	}
 	cleanupTmp = false
 	return nil

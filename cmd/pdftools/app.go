@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -11,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jinyo/pdftools"
-	mcpserver "github.com/jinyo/pdftools/internal/mcp"
-	"github.com/jinyo/pdftools/internal/pdf"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/zejykim/pdf-tools"
+	mcpserver "github.com/zejykim/pdf-tools/internal/mcp"
+	"github.com/zejykim/pdf-tools/internal/pdf"
 )
 
 // FileItem represents lightweight metadata for a PDF or image file displayed in the GUI.
@@ -27,6 +28,7 @@ type FileItem struct {
 	SizeLabel     string `json:"size_label"`
 	Encrypted     bool   `json:"encrypted,omitempty"`
 	NeedsPassword bool   `json:"needs_password,omitempty"`
+	WrongPassword bool   `json:"wrong_password,omitempty"`
 	Error         string `json:"error,omitempty"`
 }
 
@@ -278,6 +280,8 @@ func (a *App) APIHandler() http.Handler {
 			writeAPIError(w, http.StatusBadRequest, "잘못된 MCP 설정 요청 형식입니다")
 			return
 		}
+		// Intentionally return HTTP 200 with HTTPStatus (errors reported via st.Error)
+		// so the GUI switch, port field, and endpoint stay synchronized with actual server state.
 		st, _ := a.ConfigureMCPHTTP(req.Enabled, req.Port)
 		writeAPIJSON(w, http.StatusOK, st)
 	})
@@ -358,8 +362,14 @@ func (a *App) inspectPDF(ctx context.Context, path, password string) FileItem {
 
 	info, err := pdf.GetPDFInfoContext(ctx, absPath, password)
 	if err != nil {
-		errLower := strings.ToLower(err.Error())
-		needsPw := strings.Contains(errLower, "password") || strings.Contains(errLower, "encrypt")
+		wrongPw := errors.Is(err, pdf.ErrWrongPassword)
+		needsPw := errors.Is(err, pdf.ErrPasswordRequired) || wrongPw
+		sizeLabel := ""
+		if wrongPw {
+			sizeLabel = "암호가 올바르지 않습니다"
+		} else if needsPw {
+			sizeLabel = "암호 확인 필요"
+		}
 		return FileItem{
 			Path:          absPath,
 			FileName:      filepath.Base(absPath),
@@ -367,7 +377,8 @@ func (a *App) inspectPDF(ctx context.Context, path, password string) FileItem {
 			FileSizeBytes: sizeBytes,
 			Encrypted:     needsPw,
 			NeedsPassword: needsPw,
-			SizeLabel:     "암호 확인 필요",
+			WrongPassword: wrongPw,
+			SizeLabel:     sizeLabel,
 			Error:         err.Error(),
 		}
 	}
@@ -518,12 +529,15 @@ func (a *App) ToggleMCPHTTP() mcpserver.HTTPStatus {
 
 // RevealInExplorer opens Windows Explorer highlighting the generated file or directory.
 func (a *App) RevealInExplorer(targetPath string) error {
-	if targetPath == "" {
+	if strings.TrimSpace(targetPath) == "" {
 		return nil
 	}
 	abs := pdf.NormalizeAbsPath(targetPath)
 	info, err := os.Stat(abs)
-	if err == nil && info.IsDir() {
+	if err != nil {
+		return fmt.Errorf("경로를 찾을 수 없습니다: %s", abs)
+	}
+	if info.IsDir() {
 		return exec.Command("explorer.exe", abs).Start()
 	}
 	return exec.Command("explorer.exe", "/select,"+abs).Start()

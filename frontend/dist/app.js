@@ -33,7 +33,7 @@
     aboutOpen: false,
     aboutInfo: {
       name: 'PDF Tools',
-      version: '2.0.0',
+      version: '-',
       description: '경량 PDF 편집·변환 도구',
     },
     mcp: {
@@ -139,7 +139,9 @@
       }
       state.pdfFiles = [pdfs[0]];
       const f = pdfs[0];
-      if (f.needs_password) {
+      if (f.wrong_password) {
+        setStatus('비밀번호가 올바르지 않습니다. 다시 입력해 주세요.', 'err');
+      } else if (f.needs_password) {
         setStatus(`암호가 걸린 PDF입니다. 비밀번호를 입력해 잠금 해제하세요.`, 'err');
       } else if (f.error) {
         setStatus(f.error, 'err');
@@ -207,6 +209,8 @@
         metaSpan.textContent = f.error;
       } else if (f.kind === 'image') {
         metaSpan.textContent = `${f.size_label} · ${formatBytes(f.file_size_bytes)}`;
+      } else if (f.wrong_password) {
+        metaSpan.textContent = `암호가 올바르지 않습니다 · ${formatBytes(f.file_size_bytes)}`;
       } else if (f.needs_password) {
         metaSpan.textContent = `암호 잠금 · ${formatBytes(f.file_size_bytes)}`;
       } else {
@@ -481,11 +485,54 @@
       .replace(/>/g, '&gt;');
   }
 
+  let pendingConfirmResolve = null;
+
+  function closeConfirmModal(confirmed) {
+    const modal = document.getElementById('confirm-modal');
+    if (modal) modal.style.display = 'none';
+    if (pendingConfirmResolve) {
+      const resolve = pendingConfirmResolve;
+      pendingConfirmResolve = null;
+      resolve(Boolean(confirmed));
+    }
+  }
+
+  function requestOverwriteConfirm(fileName) {
+    const modal = document.getElementById('confirm-modal');
+    const msgEl = document.getElementById('confirm-message');
+    if (!modal || !msgEl) {
+      return Promise.resolve(true);
+    }
+    if (pendingConfirmResolve) {
+      closeConfirmModal(false);
+    }
+    msgEl.textContent = `원본 파일(${fileName || '선택한 PDF'})을 덮어씁니다. 계속할까요?`;
+    modal.style.display = 'flex';
+    return new Promise((resolve) => {
+      pendingConfirmResolve = resolve;
+    });
+  }
+
+  function willOverwriteOriginal(tab) {
+    if (tab === 'delete') return Boolean(state.options.deleteOverwrite);
+    if (tab === 'rotate') return Boolean(state.options.rotateOverwrite);
+    if (tab === 'reorder') return Boolean(state.options.reorderOverwrite);
+    return false;
+  }
+
   async function runCurrentAction() {
     const files = getActiveFiles();
     if (files.length === 0) {
       setStatus('먼저 파일을 추가해 주세요.', 'err');
       return;
+    }
+
+    if (willOverwriteOriginal(state.activeTab)) {
+      const confirmed = await requestOverwriteConfirm(files[0].file_name);
+      if (!confirmed) {
+        setStatus('원본 덮어쓰기가 취소되었습니다.');
+        return;
+      }
     }
 
     const pw = document.getElementById('pdf-password').value || '';
@@ -628,7 +675,7 @@
     if (!state.aboutOpen) return;
 
     document.getElementById('about-name').textContent = state.aboutInfo.name || 'PDF Tools';
-    document.getElementById('about-version').textContent = state.aboutInfo.version || '2.0.0';
+    document.getElementById('about-version').textContent = state.aboutInfo.version || '-';
     document.getElementById('about-desc').textContent = state.aboutInfo.description || '경량 PDF 편집·변환 도구';
 
     const radioIco = document.getElementById('mcp-radio-ico');
@@ -851,10 +898,24 @@
     document.getElementById('about-modal').onclick = (e) => {
       if (e.target && e.target.id === 'about-modal') closeAboutModal();
     };
+    document.getElementById('btn-confirm-close-x').onclick = () => closeConfirmModal(false);
+    document.getElementById('btn-confirm-cancel').onclick = () => closeConfirmModal(false);
+    document.getElementById('btn-confirm-ok').onclick = () => closeConfirmModal(true);
+    document.getElementById('confirm-modal').onclick = (e) => {
+      if (e.target && e.target.id === 'confirm-modal') closeConfirmModal(false);
+    };
+
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && state.aboutOpen) {
-        e.preventDefault();
-        closeAboutModal();
+      if (e.key === 'Escape') {
+        if (pendingConfirmResolve) {
+          e.preventDefault();
+          closeConfirmModal(false);
+          return;
+        }
+        if (state.aboutOpen) {
+          e.preventDefault();
+          closeAboutModal();
+        }
       }
     });
 
@@ -956,7 +1017,11 @@
           password: pw,
         });
         state.pdfFiles[0] = updated;
-        if (updated.error) {
+        if (updated.wrong_password) {
+          setStatus('비밀번호가 올바르지 않습니다. 다시 입력해 주세요.', 'err');
+        } else if (updated.needs_password) {
+          setStatus('암호가 걸린 PDF입니다. 비밀번호를 입력해 잠금 해제하세요.', 'err');
+        } else if (updated.error) {
           setStatus(updated.error, 'err');
         } else {
           setStatus(`잠금 해제됨: ${updated.file_name} (${updated.page_count}페이지)`);

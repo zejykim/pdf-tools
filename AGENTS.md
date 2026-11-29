@@ -8,7 +8,7 @@
 
 **목적**: 외부 네이티브 DLL(`pdfium.dll` 등)이나 별도 런타임 없이 **단일 실행 파일(`pdf-tools.exe`)** 로 동작하는 Windows용 오프라인 경량 PDF 편집·변환 도구(GUI) + AI 에이전트 연동용 MCP 서버를 제공합니다.
 
-- **언어 / 런타임**: Go `1.27+` (`CGO_ENABLED=0` 순수 Go 빌드)
+- **언어 / 런타임**: Go `1.27+` (`CGO_ENABLED=0` 순수 Go 빌드, 모듈 경로 `github.com/zejykim/pdf-tools`)
 - **데스크톱 GUI 셸**: `github.com/wailsapp/wails/v3 v3.1.0` — WebView2 기반 창(제목 `"PDF Tools"`) 및 네이티브 파일 다이얼로그·드래그 앤 드롭 지원. Node/Vite 번들러 없이 `frontend/dist` 정적 자산을 `//go:embed`로 내장.
 - **PDF 구조 편집**: `github.com/pdfcpu/pdfcpu v0.16.4` — 순수 Go로 메타데이터 조회, 병합, 삭제, 추출, 회전, 순서변경, 이미지→PDF 처리.
 - **PDF → 이미지 렌더링**: `github.com/klippa-app/go-pdfium v1.21.5` + `github.com/tetratelabs/wazero v1.12.0` — CGo나 외부 DLL 없이 WebAssembly 샌드박스에서 PDFium을 내장 실행.
@@ -55,14 +55,17 @@ pdf-tools/
 ### PDF 코어 및 경로 보호 (`internal/pdf`)
 - **순수 Go `CGO_ENABLED=0` 유지**: `internal/pdf`와 `internal/mcp`는 Wails/GUI 패키지에 의존하지 않아야 하며 `CGO_ENABLED=0` 빌드가 항상 성공해야 합니다.
 - **비파괴 출력 기본값 (`paths.go`)**: 모든 파일 생성 작업은 `output_path` 생략 시 원본 옆 접미사(`_merged`, `_deleted`, `_extracted`, `_rotated`, `_reordered`, `_pages`, `images_combined.pdf`)로 저장하며, `overwrite=false`(기본값)이면 `output_path`가 지정된 경우에도 기존 파일 충돌 시 `_1`, `_2` 순번을 붙여 보호합니다.
-- **원자적 쓰기 & 임시 파일 격리**: PDF 쓰기(`WithSafeOutput`), 이미지 저장(`saveImageFileAtomic`), MCP 설정 저장(`saveSettingsLocked`)은 대상 디렉터리에 임시 파일을 작성·닫기 후 `os.Rename`으로 교체합니다. 병합·분할 임시 디렉터리도 PID가 포함된 고유 경로를 사용합니다.
+- **원자적 쓰기 & 임시 파일 격리**: PDF 쓰기(`WithSafeOutput`), 분할 추출 이동, 이미지 저장(`saveImageFileAtomic`), MCP 설정 저장(`saveSettingsLocked`)은 대상 디렉터리에 임시 파일을 작성·닫기 후 `pdf.ReplaceFile`로 교체합니다. `ReplaceFile`은 권한/공유 위반 등 일시 오류에 한해 짧은 재시도만 수행하며, **`os.Rename` 실패 시 대상 파일을 선행 삭제(`os.Remove`)하지 않아** `overwrite=true` 상황에서도 기존 파일 손실을 방지합니다. 병합·분할 임시 디렉터리도 PID가 포함된 고유 경로를 사용합니다.
+- **분할 추출 페이지 매핑 (`ops.go`)**: `pdfcpu`의 `ExtractPagesFile`은 제로패딩 없는 `_page_<N>.pdf` 형식으로 출력하므로, 사전순 정렬 대신 정규식으로 페이지 번호를 파싱해 숫자 오름차순으로 정렬·매핑해야 합니다.
+- **렌더링 메모리 상한 (`renderer.go`)**: `PDFToImages`는 렌더링 시작 전에 `FPDF_GetPageSizeByIndex`로 모든 대상 페이지의 예상 픽셀 수를 계산해 `MaxRenderPixels`(1억 px)를 초과하면 권장 최대 DPI와 함께 에러를 반환합니다.
+- **암호 센티널 에러 (`info.go`)**: `GetPDFInfoContext`는 `pdfcpu` 암호 오류를 `ErrPasswordRequired`와 `ErrWrongPassword` 센티널 에러로 구분·래핑하며, GUI 백엔드(`inspectPDF`)는 문자열 매칭 대신 `errors.Is`로 이를 판별합니다.
 - **컨텍스트 취소 & 리소스 정리**: 모든 PDF/렌더링 진입점은 `*Context(ctx, ...)` 형태로 `ctx.Err()`를 확인하고 `pdfcpu` API에 `ctx`를 전파합니다. 렌더링 도중 취소/실패 시 부분 생성된 출력 파일을 즉시 정리합니다.
 - **암호화 & 비표준 PDF 호환**: `newConfig`는 `model.ValidationRelaxed`를 기본으로 사용합니다.
 
 ### MCP 서버 표준 (`internal/mcp`)
 - **`stdio` `stdout` 엄격 격리**: `internal/pdf/config.go`의 `init()`에서 `pdfcpulog.DisableLoggers()` + `model.ConfigPath = "disable"`, `internal/pdf/renderer.go`의 Wazero 설정에서 `Stdout: io.Discard`를 유지해야 합니다. 모든 서버 로그는 `slog`(`os.Stderr`)로만 기록합니다.
-- **전송 계층 제한**: `stdio`와 Streamable HTTP(`/mcp`, `/health`)만 제공합니다. 레거시 `/sse` 및 `/message` 엔드포인트는 두지 않습니다.
-- **도구 계약 (8종)**: 모든 도구는 `<domain>_<action>` 명명(`pdf_get_info`, `pdf_merge`, `pdf_delete_pages`, `pdf_extract_pages`, `pdf_rotate_pages`, `pdf_reorder_pages`, `pdf_to_images`, `images_to_pdf`), `ToolAnnotations`, 정규화된 절대 경로 입출력, 구조화 JSON(`status`, 입출력 경로, 요약 카운트, `message`), 실패 시 `isError: true` 및 유효 범위 안내를 따릅니다.
+- **전송 계층 제한 및 보안**: `stdio`와 Streamable HTTP(`/mcp`, `/health`)만 제공합니다. 레거시 `/sse` 및 `/message` 엔드포인트는 두지 않습니다. `/mcp` 핸들러는 `http.NewCrossOriginProtection()`으로 감싸 교차 출처 브라우저 요청을 차단하며, CLI `--http` 모드는 기본으로 루프백(`127.0.0.1`, `localhost`, `::1`) 바인딩만 허용하고 비-루프백 호스트는 `--allow-remote` 명시 없이는 거부합니다.
+- **도구 계약 (8종)**: 모든 도구는 `<domain>_<action>` 명명(`pdf_get_info`, `pdf_merge`, `pdf_delete_pages`, `pdf_extract_pages`, `pdf_rotate_pages`, `pdf_reorder_pages`, `pdf_to_images`, `images_to_pdf`), `ToolAnnotations`(`pdf_get_info`만 `ReadOnlyHint: true`, `overwrite` 옵션을 가진 나머지 7개 쓰기 도구는 모두 `DestructiveHint: true`), 정규화된 절대 경로 입출력, 구조화 JSON(`status`, 입출력 경로, 요약 카운트, `message`), 실패 시 `isError: true` 및 유효 범위 안내를 따릅니다.
 - **컨텍스트 예산 보호 & 1:N 출력**: `pdf_get_info`는 기본 100페이지까지만 `page_sizes`를 반환(`pages_truncated: true`, 전체 조회는 `include_all_pages: true`)합니다. `pdf_to_images` 및 `pdf_extract_pages(split=true)`는 `output_dir`과 정렬된 절대 경로 배열 `output_files`를 함께 반환합니다.
 
 ---
@@ -82,6 +85,7 @@ pdf-tools/
   - 테스트를 건너뛰려면 `.\build.ps1 -SkipTests`를 사용합니다.
   - PowerShell 실행 정책으로 스크립트 실행이 차단된 환경에서는 `powershell -ExecutionPolicy Bypass -File .\build.ps1`을 사용합니다.
   - 빌드 시 `-trimpath -tags production -ldflags "-w -s -H=windowsgui"`를 사용합니다.
+  - `.github/workflows/ci.yml`에서 `windows-latest` 전체 검증·단일 바이너리 빌드 및 `ubuntu-latest` 순수 Go 코어 테스트(`CGO_ENABLED=0`)를 실행합니다.
 
 ---
 

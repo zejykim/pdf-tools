@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/jinyo/pdftools/internal/pdf"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zejykim/pdf-tools/internal/pdf"
 )
 
 const maxInspectPagesInline = 100
@@ -18,12 +18,6 @@ var (
 		ReadOnlyHint:    true,
 		DestructiveHint: boolPtr(false),
 		IdempotentHint:  true,
-		OpenWorldHint:   boolPtr(false),
-	}
-	nonDestructiveWriteAnnotations = &mcp.ToolAnnotations{
-		ReadOnlyHint:    false,
-		DestructiveHint: boolPtr(false),
-		IdempotentHint:  false,
 		OpenWorldHint:   boolPtr(false),
 	}
 	destructiveWriteAnnotations = &mcp.ToolAnnotations{
@@ -219,8 +213,8 @@ func registerTools(srv *mcp.Server) {
 	// 2. pdf_merge
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "pdf_merge",
-		Description: "여러 PDF 파일을 지정한 순서대로 하나의 PDF로 합칩니다. 필요 시 page_ranges로 파일별 페이지 범위를 지정할 수 있습니다.",
-		Annotations: nonDestructiveWriteAnnotations,
+		Description: "여러 PDF 파일을 지정한 순서대로 하나의 PDF로 합칩니다. 필요 시 page_ranges로 파일별 페이지 범위를 지정할 수 있습니다. overwrite=true를 지정하면 기존 파일을 덮어씁니다 (기본값 false).",
+		Annotations: destructiveWriteAnnotations,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in PDFMergeInput) (*mcp.CallToolResult, PDFMergeOutput, error) {
 		if len(in.PageRanges) > 0 && len(in.PageRanges) != len(in.InputPaths) {
 			return nil, PDFMergeOutput{}, fmt.Errorf("page_ranges 길이(%d)가 input_paths 길이(%d)와 일치해야 합니다", len(in.PageRanges), len(in.InputPaths))
@@ -253,7 +247,7 @@ func registerTools(srv *mcp.Server) {
 	// 3. pdf_delete_pages
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "pdf_delete_pages",
-		Description: "PDF 파일에서 지정한 페이지 표현식(예: '2, 5-7, last, odd, even')에 해당하는 페이지를 삭제합니다.",
+		Description: "PDF 파일에서 지정한 페이지 표현식(예: '2, 5-7, last, odd, even')에 해당하는 페이지를 삭제합니다. overwrite=true를 지정하면 기존 파일을 덮어씁니다 (기본값 false).",
 		Annotations: destructiveWriteAnnotations,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in PDFDeletePagesInput) (*mcp.CallToolResult, PDFDeletePagesOutput, error) {
 		res, err := pdf.DeletePagesContext(ctx, in.InputPath, in.Pages, in.OutputPath, in.Overwrite, in.Password)
@@ -273,8 +267,8 @@ func registerTools(srv *mcp.Server) {
 	// 4. pdf_extract_pages
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "pdf_extract_pages",
-		Description: "PDF 파일에서 지정한 페이지를 추출해 새 PDF(또는 split=true일 때 페이지별 개별 PDF)로 저장합니다.",
-		Annotations: nonDestructiveWriteAnnotations,
+		Description: "PDF 파일에서 지정한 페이지를 추출해 새 PDF(또는 split=true일 때 페이지별 개별 PDF)로 저장합니다. overwrite=true를 지정하면 기존 파일을 덮어씁니다 (기본값 false).",
+		Annotations: destructiveWriteAnnotations,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in PDFExtractPagesInput) (*mcp.CallToolResult, PDFExtractPagesOutput, error) {
 		res, err := pdf.ExtractPagesContext(ctx, in.InputPath, in.Pages, in.Split, in.OutputPath, in.Overwrite, in.Password)
 		if err != nil {
@@ -300,7 +294,7 @@ func registerTools(srv *mcp.Server) {
 	// 5. pdf_rotate_pages
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "pdf_rotate_pages",
-		Description: "PDF 파일의 지정한 페이지를 시계 방향(90, 180, 270, -90)으로 회전합니다.",
+		Description: "PDF 파일의 지정한 페이지를 시계 방향(90, 180, 270, -90)으로 회전합니다. overwrite=true를 지정하면 기존 파일을 덮어씁니다 (기본값 false).",
 		Annotations: destructiveWriteAnnotations,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in PDFRotatePagesInput) (*mcp.CallToolResult, PDFRotatePagesOutput, error) {
 		pages := in.Pages
@@ -324,7 +318,7 @@ func registerTools(srv *mcp.Server) {
 	// 6. pdf_reorder_pages
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "pdf_reorder_pages",
-		Description: "PDF 파일의 페이지 순서를 지정한 순서 표현식(예: '3, 1, 2, 4-last' 또는 'last-1')대로 재정렬합니다.",
+		Description: "PDF 파일의 페이지 순서를 지정한 순서 표현식(예: '3, 1, 2, 4-last' 또는 'last-1')대로 재정렬합니다. overwrite=true를 지정하면 기존 파일을 덮어씁니다 (기본값 false).",
 		Annotations: destructiveWriteAnnotations,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in PDFReorderPagesInput) (*mcp.CallToolResult, PDFReorderPagesOutput, error) {
 		res, err := pdf.ReorderPagesContext(ctx, in.InputPath, in.Order, in.OutputPath, in.Overwrite, in.Password)
@@ -344,8 +338,8 @@ func registerTools(srv *mcp.Server) {
 	// 7. pdf_to_images
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "pdf_to_images",
-		Description: "PDF의 지정한 페이지를 PNG 또는 JPG 이미지 파일로 렌더링하여 출력 디렉터리에 저장합니다.",
-		Annotations: nonDestructiveWriteAnnotations,
+		Description: "PDF의 지정한 페이지를 PNG 또는 JPG 이미지 파일로 렌더링하여 출력 디렉터리에 저장합니다. overwrite=true를 지정하면 기존 파일을 덮어씁니다 (기본값 false).",
+		Annotations: destructiveWriteAnnotations,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in PDFToImagesInput) (*mcp.CallToolResult, PDFToImagesOutput, error) {
 		pages := in.Pages
 		if pages == "" {
@@ -378,8 +372,8 @@ func registerTools(srv *mcp.Server) {
 	// 8. images_to_pdf
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "images_to_pdf",
-		Description: "하나 이상의 PNG/JPG 이미지를 순서대로 묶어 하나의 PDF 파일로 변환합니다.",
-		Annotations: nonDestructiveWriteAnnotations,
+		Description: "하나 이상의 PNG/JPG 이미지를 순서대로 묶어 하나의 PDF 파일로 변환합니다. overwrite=true를 지정하면 기존 파일을 덮어씁니다 (기본값 false).",
+		Annotations: destructiveWriteAnnotations,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ImagesToPDFInput) (*mcp.CallToolResult, ImagesToPDFOutput, error) {
 		pageSize := in.PageSize
 		if pageSize == "" {

@@ -2,13 +2,37 @@ package pdf
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu"
 )
+
+var (
+	// ErrPasswordRequired indicates an encrypted PDF was opened without a password.
+	ErrPasswordRequired = errors.New("PDF 암호가 필요합니다")
+	// ErrWrongPassword indicates the supplied PDF password was rejected.
+	ErrWrongPassword = errors.New("PDF 암호가 올바르지 않습니다")
+)
+
+func classifyPasswordError(err error, password string) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, pdfcpu.ErrWrongPassword) ||
+		errors.Is(err, pdfcpu.ErrEncrypted) ||
+		errors.Is(err, pdfcpu.ErrOwnerPasswordRequired) {
+		if password == "" {
+			return fmt.Errorf("%w: %v", ErrPasswordRequired, err)
+		}
+		return fmt.Errorf("%w: %v", ErrWrongPassword, err)
+	}
+	return nil
+}
 
 // PageSizeInfo describes the dimensions and paper label of a single PDF page.
 type PageSizeInfo struct {
@@ -59,6 +83,9 @@ func GetPDFInfoContext(ctx context.Context, path, password string) (*PDFInfo, er
 	conf := newConfig(password)
 	info, err := api.PDFInfo(ctx, f, filepath.Base(absPath), []string{"1-"}, false, conf)
 	if err != nil {
+		if pwErr := classifyPasswordError(err, password); pwErr != nil {
+			return nil, fmt.Errorf("PDF 정보를 읽을 수 없습니다 (%s): %w", filepath.Base(absPath), pwErr)
+		}
 		return nil, fmt.Errorf("PDF 정보를 읽을 수 없습니다 (%s): %w", filepath.Base(absPath), err)
 	}
 
