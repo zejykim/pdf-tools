@@ -1033,8 +1033,11 @@
     };
 
     document.getElementById('btn-reveal').onclick = async () => {
-      if (state.lastOutputPath) {
-        await apiPost('/api/reveal', { path: state.lastOutputPath }).catch(() => {});
+      if (!state.lastOutputPath) return;
+      try {
+        await apiPost('/api/reveal', { path: state.lastOutputPath });
+      } catch (err) {
+        setStatus(err && err.message ? err.message : '폴더를 열지 못했습니다.', 'err', state.lastOutputPath);
       }
     };
 

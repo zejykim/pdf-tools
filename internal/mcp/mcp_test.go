@@ -51,7 +51,7 @@ func createMCPTestPNG(t *testing.T, path string) {
 }
 
 func TestHTTPHandlerEndpointsAndLegacySSEDisabled(t *testing.T) {
-	handler := NewHTTPHandler("2.0.1", "127.0.0.1:8765")
+	handler := NewHTTPHandler("2.0.2", "127.0.0.1:8765")
 
 	// 1. Test /health
 	w := httptest.NewRecorder()
@@ -144,7 +144,7 @@ func TestHTTPHandlerEndpointsAndLegacySSEDisabled(t *testing.T) {
 }
 
 func TestRunHTTPRemoteHostGuard(t *testing.T) {
-	err := Run("2.0.1", []string{"--http", "--host", "0.0.0.0"})
+	err := Run("2.0.2", []string{"--http", "--host", "0.0.0.0"})
 	if err == nil || !strings.Contains(err.Error(), "--allow-remote") {
 		t.Fatalf("expected --allow-remote error for 0.0.0.0, got %v", err)
 	}
@@ -169,7 +169,7 @@ func TestRunHTTPRemoteHostGuard(t *testing.T) {
 
 func TestMCPToolRoundTripAndErrors(t *testing.T) {
 	ctx := context.Background()
-	srv := NewServer("2.0.1")
+	srv := NewServer("2.0.2")
 	t1, t2 := mcp.NewInMemoryTransports()
 
 	serverSess, err := srv.Connect(ctx, t1, nil)

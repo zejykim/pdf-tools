@@ -97,4 +97,5 @@ pdf-tools/
 - **Windows `-H=windowsgui` CLI 실행 시 콘솔 로그**: GUI 서브시스템 바이너리를 일반 터미널에서 `pdf-tools.exe mcp --http`처럼 직접 실행하면 `os.Stderr`가 콘솔에 출력되지 않을 수 있으나, AI 에이전트(MCP 클라이언트)가 `stdin`/`stdout`/`stderr` 파이프를 연결해 실행하는 `pdf-tools.exe mcp --stdio` 통신은 정상 동작합니다.
 - **Wazero 메모리 회수**: `Renderer`는 첫 `pdf_to_images` 호출 시 지연 초기화되며, 유휴 타임아웃(`DefaultIdleTimeout = 60s`) 경과 시 WASM 풀을 자동 종료해 메모리를 반환합니다.
 - **의존성 변경 시 라이선스 고지 동기화**: `go.mod` 의존성이 변경되면 모달 전문 보기에 내장되는 `assets/THIRD_PARTY_LICENSES.txt` 및 `frontend/dist/app.js`의 요약 목록(`LICENSE_SUMMARY`)을 함께 갱신해야 합니다.
+- **Windows 폴더 열기(`RevealInExplorer`) Shell API 구현 (`cmd/pdftools/reveal_windows.go`)**: `exec.Command("explorer.exe", "/select,"+abs)`는 경로에 공백이 있을 때 Go의 `syscall.EscapeArg`가 `/select,` 앞까지 묶어 따옴표를 치거나 매핑 드라이브·UNC 경로·`\\?\` 접두사에서 파싱 실패 시 오류 없이 "문서" 폴더로 폴백합니다. 따라서 순수 Go Win32 Shell API(`SHOpenFolderAndSelectItems`, `ShellExecuteW`, `WNetGetConnectionW` — `runtime.LockOSThread()` + STA COM)와 `SysProcAttr.CmdLine` 폴백 체인을 유지하세요.
 - **비-Windows 환경 / 향후 과제**: 비-Windows OS에서는 시스템 폰트 자동 마운트가 적용되지 않으므로 필요 시 `RendererConfig.FontsFS`에 OFL 라이선스 Fallback 폰트를 연결할 수 있습니다.

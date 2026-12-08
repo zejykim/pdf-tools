@@ -14,7 +14,7 @@ import (
 )
 
 // Version identifies the current PDF Tools application release.
-const Version = "2.0.1"
+const Version = "2.0.2"
 
 func main() {
 	// Always route logs to stderr so MCP --stdio stdout stays strictly JSON-RPC only.

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -527,18 +526,15 @@ func (a *App) ToggleMCPHTTP() mcpserver.HTTPStatus {
 	return st
 }
 
-// RevealInExplorer opens Windows Explorer highlighting the generated file or directory.
+// RevealInExplorer opens the system file manager highlighting the generated file or directory.
 func (a *App) RevealInExplorer(targetPath string) error {
 	if strings.TrimSpace(targetPath) == "" {
 		return nil
 	}
-	abs := pdf.NormalizeAbsPath(targetPath)
+	abs := normalizeShellPath(pdf.NormalizeAbsPath(targetPath))
 	info, err := os.Stat(abs)
 	if err != nil {
 		return fmt.Errorf("경로를 찾을 수 없습니다: %s", abs)
 	}
-	if info.IsDir() {
-		return exec.Command("explorer.exe", abs).Start()
-	}
-	return exec.Command("explorer.exe", "/select,"+abs).Start()
+	return revealPathInOS(abs, info.IsDir())
 }

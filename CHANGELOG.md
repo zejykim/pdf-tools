@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.2] - 2026-12-08
+
+### Fixed
+- **네트워크 드라이브 및 공백 경로 폴더 열기 수정**: 네트워크 드라이브(매핑 드라이브·UNC 경로)나 공백·특수문자가 포함된 경로에서 작업 후 하단 `폴더 열기`를 누르면 "문서" 폴더가 열리던 문제를 수정해 실제 작업 폴더와 결과 파일이 정상적으로 열리도록 개선했습니다.
+- **폴더 열기 실패 안내 추가**: 결과 폴더를 열지 못한 경우 무시하지 않고 하단 상태 표시줄에 오류 사유를 표시합니다.
+
 ## [2.0.1] - 2026-11-29
 
 ### Fixed
